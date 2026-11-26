@@ -1,0 +1,17 @@
+# Secrets – ne JAMAIS commiter
+.env
+*.pem
+*.key
+
+# Backend
+backend/target/
+.idea/
+*.iml
+
+# Frontend
+node_modules/
+dist/
+
+# Système
+.DS_Store
+*.log
