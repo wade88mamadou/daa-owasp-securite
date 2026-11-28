@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: baio-connect-backend
+
+server:
+  port: 8080
+  error:
+    # A02 / A10 : ne jamais renvoyer de trace technique au client
+    include-stacktrace: never
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # A02 : n'exposer que le strict nécessaire
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
