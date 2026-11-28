@@ -18,13 +18,20 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/${POSTGRES_DB}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+      # Compte agent BAIO créé au premier démarrage (valeurs dans .env, jamais dans Git)
+      BAIO_AGENT_EMAIL: ${BAIO_AGENT_EMAIL}
+      BAIO_AGENT_PASSWORD: ${BAIO_AGENT_PASSWORD}
+      BAIO_AGENT_NAME: ${BAIO_AGENT_NAME:-Agent BAIO}
     depends_on:
       db:
         condition: service_healthy
 
-  # Base de données : utilisée dès que P2 ajoute JPA
+  # Base de données PostgreSQL (schéma créé par Flyway au démarrage du backend)
   db:
     image: postgres:17-alpine
+    # Port ouvert uniquement sur cette machine (127.0.0.1), pour les tests et le développement sans Docker
+    ports:
+      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
