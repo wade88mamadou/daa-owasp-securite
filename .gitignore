@@ -14,4 +14,13 @@ dist/
 
 # Système
 .DS_Store
-*.log
+*.log*.p12
+*.jks
+
+# Frontend (compléments)
+coverage/
+
+# Éditeurs
+.vscode/*
+!.vscode/extensions.json
+Thumbs.db
