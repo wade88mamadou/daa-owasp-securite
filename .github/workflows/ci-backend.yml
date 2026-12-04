@@ -1,0 +1,58 @@
+name: CI Backend
+
+on:
+  push:
+    branches: [main]
+    paths: ['backend/**', '.github/workflows/ci-backend.yml']
+  pull_request:
+    paths: ['backend/**', '.github/workflows/ci-backend.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    name: Build & tests (Maven)
+    runs-on: ubuntu-latest
+    # Base PostgreSQL éphémère pour les tests d'intégration
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: daa_test
+          POSTGRES_USER: daa
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U daa -d daa_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://localhost:5432/daa_test
+      SPRING_DATASOURCE_USERNAME: daa
+      SPRING_DATASOURCE_PASSWORD: ci-only-password
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/pom.xml
+
+      - name: Compiler et lancer les tests
+        run: mvn -B verify
+
+      - name: Publier les rapports de tests
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapports-tests-backend
+          path: backend/target/surefire-reports/
+          if-no-files-found: ignore

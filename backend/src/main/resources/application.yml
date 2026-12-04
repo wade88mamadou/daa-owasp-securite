@@ -1,0 +1,43 @@
+spring:
+  application:
+    name: baio-connect-backend
+  # Valeurs par défaut pour le développement local ; Docker Compose les remplace via les variables d'environnement
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/daa}
+    username: ${SPRING_DATASOURCE_USERNAME:daa}
+    password: ${SPRING_DATASOURCE_PASSWORD:change-moi}
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Le schéma est géré par Flyway (src/main/resources/db/migration), jamais par Hibernate
+      ddl-auto: none
+  flyway:
+    enabled: true
+
+server:
+  port: 8080
+  # Derrière nginx : lire X-Forwarded-For pour journaliser la vraie IP du client (A09)
+  forward-headers-strategy: native
+  error:
+    # A02 / A10 : ne jamais renvoyer de trace technique au client
+    include-stacktrace: never
+    include-message: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # A02 : n'exposer que le strict nécessaire
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+# Compte agent BAIO créé au premier démarrage (valeurs lues dans .env, jamais commitées)
+baio:
+  agent:
+    email: ${BAIO_AGENT_EMAIL:}
+    password: ${BAIO_AGENT_PASSWORD:}
+    full-name: ${BAIO_AGENT_NAME:Agent BAIO}
+  demo-data: ${BAIO_DEMO_DATA:true}
