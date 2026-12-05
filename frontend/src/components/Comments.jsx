@@ -61,7 +61,7 @@ function CommentItem({ comment, canEdit, canDelete, onChanged }) {
         </form>
       ) : (
         // VULNÉRABLE  : le contenu est interprété comme du HTML
-        <p className="comment-body" dangerouslySetInnerHTML={{ __html: comment.content }} />
+        <p className="comment-body">{comment.content}</p>
       )}
 
       {error && <p className="alert alert-error">{error}</p>}
