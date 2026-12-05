@@ -60,8 +60,8 @@ function CommentItem({ comment, canEdit, canDelete, onChanged }) {
           </div>
         </form>
       ) : (
-        // Texte brut : React échappe < > " ' & — une balise saisie s'affiche telle quelle (A05)
-        <p className="comment-body">{comment.content}</p>
+        // VULNÉRABLE  : le contenu est interprété comme du HTML
+        <p className="comment-body" dangerouslySetInnerHTML={{ __html: comment.content }} />
       )}
 
       {error && <p className="alert alert-error">{error}</p>}
