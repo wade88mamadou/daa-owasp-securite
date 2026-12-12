@@ -1,76 +1,240 @@
-# BAIO Connect – Sécurité des applications web (OWASP Top 10)
+# BAIO Connect – Sécurité frontend OWASP (XSS, CSP, SRI)
 
-Projet en binôme – Développement d'Application Avancée (UADB).
+Projet en binôme – Développement Web Avancé, Master 2 SI, UADB (2025-2026).
+Mamadou WADE et Arame Bacar CISSE – Enseignant : Dr Maodo DIOP.
 
 **BAIO Connect** met en ligne les opportunités publiées par le Bureau d'Accueil, d'Information et
 d'Orientation (BAIO) de l'Université Alioune Diop : bourses, stages, concours, événements. Les étudiants
 consultent les annonces et posent leurs questions sous chacune ; le BAIO y répond officiellement.
 
-L'application sert de support à la démonstration des risques OWASP Top 10 et de leurs protections :
+L'application sert de support à une démonstration de sécurité frontend (sujet A) : on y introduit
+volontairement une faille **XSS stockée**, puis on la neutralise en trois étapes (**CSP stricte**,
+**correction du code**, **SRI**). Chaque étape est figée par un tag Git et peut être rejouée.
 
-- **P1 – Frontend** (React) : CSP, SRI, protection XSS
-- **P2 – Backend** (Spring Boot) : Spring Security, CSRF, rate-limiting
+> **Où est le code ?** Tout le projet se trouve sur la branche **`demo/vulnerable`**.
+> Malgré son nom, la pointe de cette branche est l'**état final sécurisé** (tag `demo-3-sri`) ;
+> la version vulnérable est conservée dans le tag `demo-0-vulnerable`.
 
-## Architecture
+## Sommaire
 
-```
-Navigateur ──HTTPS──> nginx (build React + en-têtes de sécurité) ──/api──> Spring Boot ──> PostgreSQL
-                      └──────────────── réseau Docker Compose ────────────────────────────┘
-```
+1. [Prérequis](#1-prérequis)
+2. [Du clone à l'application lancée](#2-du-clone-à-lapplication-lancée)
+3. [Tester l'application](#3-tester-lapplication)
+4. [Rejouer la démonstration de sécurité](#4-rejouer-la-démonstration-de-sécurité)
+5. [Vérifier les protections en ligne de commande](#5-vérifier-les-protections-en-ligne-de-commande)
+6. [Tests automatisés](#6-tests-automatisés)
+7. [Développement sans Docker](#7-développement-sans-docker)
+8. [Dépannage](#8-dépannage)
+9. [Architecture, API et pipelines](#9-architecture-api-et-pipelines)
 
-| Dossier | Contenu |
-| --- | --- |
-| `frontend/` | Application React (Vite) servie par nginx |
-| `backend/` | API REST Spring Boot (Java 21) |
-| `docs/api/openapi.yaml` | Contrat de l'API (approche API First) |
-| `docker-compose.yml` | Lancement de toute la pile |
-| `.github/workflows/` | CI, analyses de sécurité, CD |
+## 1. Prérequis
 
-## Démarrage rapide (Docker)
+| Outil | Pour quoi faire | Vérifier |
+| --- | --- | --- |
+| Git | Récupérer le code | `git --version` |
+| Docker Desktop (démarré) | Lancer toute la pile | `docker --version` puis `docker compose version` |
 
-Prérequis : [Docker Desktop](https://www.docker.com/products/docker-desktop/) et Git.
+Rien d'autre n'est nécessaire : Java, Maven et Node.js tournent dans les conteneurs.
+Le port **3000** doit être libre sur la machine.
+
+## 2. Du clone à l'application lancée
+
+**Étape 1 – Cloner le dépôt sur la bonne branche**
 
 ```bash
-git clone https://github.com/wade88mamadou/daa-owasp-securite.git
+git clone -b demo/vulnerable https://github.com/wade88mamadou/daa-owasp-securite.git
 cd daa-owasp-securite
-cp .env.example .env        # puis remplacer TOUTES les valeurs « change-moi »
-docker compose up --build
 ```
 
-Ouvrir **http://localhost:3000**.
-
-Au premier démarrage, le backend crée la base (migrations Flyway), le **compte agent BAIO** défini dans
-`.env` (`BAIO_AGENT_EMAIL` / `BAIO_AGENT_PASSWORD`) et 5 annonces fictives de démonstration.
-
-| Rôle | Comment obtenir un compte |
-| --- | --- |
-| Visiteur | Aucun compte : consultation des annonces et des questions |
-| Étudiant | Bouton **Inscription** de l'application |
-| Agent BAIO | Identifiants définis dans `.env` (jamais commités) |
-
-Arrêter : `docker compose down` (ajouter `-v` pour effacer aussi la base).
-
-## Fonctionnalités
-
-- Liste des annonces filtrable par rubrique (bourses, stages, concours…), recherche par mot-clé, pagination
-- Détail d'une annonce : date limite (compte à rebours), lien de candidature, fil de questions publiques
-- Inscription et connexion (session côté serveur, cookie `HttpOnly`)
-- Étudiant : poser une question, modifier ou supprimer **ses** messages
-- Agent BAIO : publier, modifier et archiver les annonces, répondre (badge « Réponse officielle »), modérer
-
-## Développement sans Docker
-
-Prérequis : JDK 21, Maven 3.9, Node.js 22.
+**Étape 2 – Créer le fichier de configuration `.env`**
 
 ```bash
-# Terminal 1 – base de données seule (port 5432 ouvert uniquement sur cette machine)
-docker compose up db
+cp .env.example .env
+```
+
+(Invite de commandes Windows : `copy .env.example .env`.)
+
+Pour un simple test en local, les valeurs d'exemple fonctionnent telles quelles. Pour tout autre usage,
+remplacer les mots de passe `change-moi` ; le fichier `.env` n'est jamais commité.
+
+**Étape 3 – Construire et démarrer**
+
+```bash
+docker compose up --build -d
+```
+
+Le premier lancement télécharge les images et les dépendances : compter quelques minutes.
+Les suivants prennent quelques secondes.
+
+**Étape 4 – Vérifier que tout est prêt**
+
+```bash
+docker compose ps
+curl http://localhost:3000/api/health
+```
+
+Les trois services (`db`, `backend`, `frontend`) doivent être démarrés, et la seconde commande doit
+répondre avec un code 200. Le backend met une vingtaine de secondes à être prêt après le démarrage des
+conteneurs ; les annonces de démonstration apparaissent juste après.
+
+**Étape 5 – Ouvrir l'application**
+
+Aller sur **http://localhost:3000**.
+
+Au premier démarrage, le backend crée le schéma de la base (migrations Flyway), le compte agent BAIO
+défini dans `.env` et 5 annonces fictives.
+
+**Arrêter**
+
+```bash
+docker compose down        # arrête les conteneurs, garde la base
+docker compose down -v     # arrête et efface aussi la base (repart de zéro)
+```
+
+## 3. Tester l'application
+
+### Comptes
+
+| Rôle | Comment se connecter |
+| --- | --- |
+| Visiteur | Aucun compte : lecture des annonces et des questions |
+| Étudiant | Bouton **Inscription** (nom d'au moins 2 caractères, mot de passe d'au moins 8 caractères) |
+| Agent BAIO | Identifiants de `.env` : `BAIO_AGENT_EMAIL` / `BAIO_AGENT_PASSWORD` (avec les valeurs d'exemple : `agent@baio.local` / `change-moi-aussi`) |
+
+### Parcours à dérouler
+
+| # | Action | Résultat attendu |
+| --- | --- | --- |
+| 1 | Ouvrir http://localhost:3000 sans se connecter | La liste des 5 annonces s'affiche |
+| 2 | Filtrer par rubrique, puis chercher un mot-clé (ex. « stage ») | La liste se réduit aux annonces correspondantes |
+| 3 | Ouvrir une annonce | Détail, date limite avec compte à rebours, lien de candidature, questions |
+| 4 | Sans compte, chercher à poser une question | Impossible : il faut se connecter |
+| 5 | S'inscrire, puis se connecter comme étudiant | Le nom de l'étudiant apparaît dans l'en-tête |
+| 6 | Poser une question sous une annonce | Elle apparaît dans le fil, avec **Modifier** et **Supprimer** |
+| 7 | Modifier puis supprimer sa propre question | Les changements sont pris en compte |
+| 8 | Se déconnecter, se connecter comme agent BAIO | L'espace BAIO devient accessible |
+| 9 | Publier, modifier, archiver une annonce | L'annonce apparaît, change, puis disparaît de la liste publique |
+| 10 | Répondre à une question en tant qu'agent | La réponse porte le badge « Réponse officielle » |
+
+### Test rapide de sécurité sur la version finale
+
+Connecté comme étudiant, publier ce message sous une annonce :
+
+```html
+<img src=x onerror="alert('XSS sur ' + document.domain)">
+```
+
+Résultat attendu : **aucune fenêtre d'alerte**. Le message s'affiche tel quel, comme du texte.
+
+## 4. Rejouer la démonstration de sécurité
+
+Chaque étape du rapport correspond à un tag Git :
+
+| Tag | État | Ce que l'on observe avec la charge utile ci-dessus |
+| --- | --- | --- |
+| `demo-0-vulnerable` | Rendu HTML non échappé (`dangerouslySetInnerHTML`) et CSP affaiblie (`'unsafe-inline'`) | La fenêtre d'alerte s'ouvre : l'attaque réussit |
+| `demo-1-csp` | CSP stricte rétablie, code toujours vulnérable | Pas d'alerte ; image cassée visible ; violation CSP dans la console (F12) |
+| `demo-2-code-corrige` | Rendu en texte brut rétabli | La charge utile s'affiche comme du texte ; aucune violation CSP |
+| `demo-3-sri` | Ajout de SRI sur les fichiers JS et CSS | Comme l'étape 2, plus les attributs `integrity` dans la page |
+
+Pour passer d'une étape à l'autre :
+
+```bash
+git checkout demo-0-vulnerable
+docker compose up --build -d
+```
+
+Puis recharger la page **sans le cache** (Ctrl+Maj+R). Recommencer avec `demo-1-csp`,
+`demo-2-code-corrige` et `demo-3-sri`. La base est conservée entre les étapes : la question piégée
+publiée à l'étape 0 reste en place, ce qui permet de voir chaque protection agir sur la même donnée.
+
+Pour revenir à la version finale : `git checkout demo/vulnerable`, puis `docker compose up --build -d`.
+
+> La version `demo-0-vulnerable` est volontairement vulnérable. Elle ne doit être lancée qu'en local,
+> pour la démonstration.
+
+## 5. Vérifier les protections en ligne de commande
+
+**En-têtes de sécurité**
+
+```bash
+curl -I http://localhost:3000
+```
+
+(Sous PowerShell, écrire `curl.exe` à la place de `curl`.)
+
+On doit lire notamment :
+
+```
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+Referrer-Policy: strict-origin-when-cross-origin
+Permissions-Policy: camera=(), microphone=(), geolocation=()
+Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; ...
+```
+
+**SRI** – afficher le code source de la page (Ctrl+U) : les balises `<script>` et `<link>` portent un
+attribut `integrity="sha384-…"`. En ligne de commande :
+
+```bash
+curl -s http://localhost:3000 | grep integrity                       # Linux, macOS, Git Bash
+(curl.exe -s http://localhost:3000) | Select-String integrity        # PowerShell
+```
+
+**Contrôle d'accès de l'API** – sans être connecté, une écriture est refusée :
+
+```bash
+curl -i -X POST http://localhost:3000/api/posts/5/comments -H "Content-Type: application/json" -d "{}"
+```
+
+Réponse attendue : `401` (connexion requise). Un étudiant qui tente de publier une annonce reçoit `403`.
+
+**Dépendances** – dans `frontend/` : `npm audit` doit annoncer 0 vulnérabilité.
+
+## 6. Tests automatisés
+
+**Frontend** (Node.js 22 ou plus récent) :
+
+```bash
+cd frontend
+npm ci
+npm test         # 9 tests
+npm run lint
+```
+
+**Backend** (JDK 21 ou plus récent, Maven 3.9). Les tests d'intégration vérifient les règles d'accès sur
+un vrai PostgreSQL ; il faut donc d'abord démarrer une base jetable :
+
+```bash
+docker run -d --rm --name baio-db-test -e POSTGRES_DB=daa -e POSTGRES_USER=daa -e POSTGRES_PASSWORD=change-moi -p 127.0.0.1:5432:5432 postgres:17-alpine
+
+cd backend
+mvn test         # 15 tests
+
+docker stop baio-db-test
+```
+
+Si le port 5432 est déjà pris sur la machine, publier un autre port (par exemple
+`-p 127.0.0.1:5544:5432`) et l'indiquer au backend avant `mvn test` :
+
+```bash
+export SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5544/daa            # Bash
+$env:SPRING_DATASOURCE_URL="jdbc:postgresql://localhost:5544/daa"            # PowerShell
+```
+
+## 7. Développement sans Docker
+
+Utile pour modifier le code avec rechargement à chaud. Prérequis : JDK 21, Maven 3.9, Node.js 22.
+
+```bash
+# Terminal 1 – base de données seule
+docker run -d --name baio-db-dev -e POSTGRES_DB=daa -e POSTGRES_USER=daa -e POSTGRES_PASSWORD=change-moi -p 127.0.0.1:5432:5432 postgres:17-alpine
 
 # Terminal 2 – backend (http://localhost:8080)
-# Spring ne lit pas le fichier .env : donner le même mot de passe que POSTGRES_PASSWORD
+# Spring ne lit pas le fichier .env : passer le compte agent par variables d'environnement
 cd backend
-SPRING_DATASOURCE_PASSWORD=votre-mot-de-passe BAIO_AGENT_EMAIL=agent@baio.local BAIO_AGENT_PASSWORD=un-mot-de-passe mvn spring-boot:run
-# (PowerShell : $env:SPRING_DATASOURCE_PASSWORD="..." ; puis mvn spring-boot:run)
+BAIO_AGENT_EMAIL=agent@baio.local BAIO_AGENT_PASSWORD=un-mot-de-passe mvn spring-boot:run
+# PowerShell : $env:BAIO_AGENT_EMAIL="agent@baio.local" ; $env:BAIO_AGENT_PASSWORD="un-mot-de-passe" ; mvn spring-boot:run
 
 # Terminal 3 – frontend (http://localhost:5173, /api est relayé vers le backend)
 cd frontend
@@ -78,31 +242,71 @@ npm ci
 npm run dev
 ```
 
-Tests :
+Dans ce mode, les en-têtes de sécurité (CSP comprise) ne sont pas appliqués : ils sont posés par nginx,
+qui n'est présent que dans la version Docker. La démonstration de sécurité se fait donc avec Docker.
 
-- `npm test` dans `frontend/` (aucun prérequis)
-- `mvn verify` dans `backend/` : **la base doit tourner** (`docker compose up db`), car les tests
-  d'intégration vérifient les règles d'accès sur un vrai PostgreSQL. En CI, GitHub Actions fournit une base éphémère.
+## 8. Dépannage
 
-## Contrat d'API
+| Symptôme | Cause probable | Solution |
+| --- | --- | --- |
+| Le dossier cloné ne contient que `README.md` et `.env.example` | Clone sur la branche `main` | `git checkout demo/vulnerable` |
+| `port is already allocated` (3000) | Port déjà utilisé | Fermer l'autre application, ou changer `"3000:8080"` dans `docker-compose.yml` |
+| Avertissements `variable is not set` au lancement | Fichier `.env` absent | Refaire l'étape 2 |
+| Page blanche ou erreur 502 juste après le lancement | Backend encore en démarrage | Attendre 20 à 30 secondes ; `docker compose logs backend` |
+| Connexion de l'agent refusée après un changement de `.env` | Le compte a été créé avec l'ancien mot de passe | `docker compose down -v`, puis relancer |
+| L'ancienne version s'affiche après un changement de tag | Cache du navigateur ou image non reconstruite | Relancer avec `--build`, puis Ctrl+Maj+R |
 
-Le fichier [`docs/api/openapi.yaml`](docs/api/openapi.yaml) décrit chaque endpoint, les rôles requis et les
-erreurs possibles. Pour le visualiser : coller son contenu dans [editor.swagger.io](https://editor.swagger.io).
+## 9. Architecture, API et pipelines
 
-## Règles de travail (DevOps)
+```
+Navigateur ──> nginx (build React + en-têtes de sécurité) ──/api──> Spring Boot ──> PostgreSQL
+               └──────────────────── réseau Docker Compose ───────────────────────┘
+```
 
-1. On ne pousse jamais directement sur `main` : une branche par tâche (`feature/…`, `fix/…`, `chore/…`).
-2. Messages de commit au format *Conventional Commits* : `feat:`, `fix:`, `chore:`, `ci:`, `docs:`, `test:`.
-3. Chaque Pull Request est relue et approuvée par le binôme, et la CI doit être verte.
-4. Après la fusion, la CD construit les images Docker, les analyse (Trivy) et les publie sur `ghcr.io`.
+Seul nginx est exposé (port 3000) ; le backend et la base ne sont joignables que depuis le réseau Docker.
 
-## Pipelines GitHub Actions
+| Dossier | Contenu |
+| --- | --- |
+| `frontend/` | Application React 19 (Vite) servie par nginx ; `nginx.conf` porte la CSP et les en-têtes |
+| `backend/` | API REST Spring Boot 4 (Java 21), Spring Security, Flyway |
+| `docs/api/openapi.yaml` | Contrat de l'API (approche API First) |
+| `docker-compose.yml` | Lancement de toute la pile |
+| `.github/workflows/` | CI, analyses de sécurité, CD |
+
+### Mesures de sécurité en place
+
+| Mesure | Où |
+| --- | --- |
+| Échappement du contenu saisi par les utilisateurs (rendu en texte brut par React) | `frontend/src/components/Comments.jsx` |
+| CSP stricte et en-têtes `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` | `frontend/nginx.conf` |
+| SRI (empreintes `sha384`) sur les fichiers JS et CSS | `frontend/vite.config.js` (`vite-plugin-sri3`) |
+| Contrôle d'accès par rôle, session côté serveur, cookie `HttpOnly` | `backend/.../config/SecurityConfig.java` |
+| Mots de passe hachés avec BCrypt | `backend/.../config/SecurityConfig.java` |
+| Secrets hors du dépôt | `.env` (ignoré par Git), `.env.example` |
+
+**Limites connues** : la protection CSRF et la limitation du nombre de tentatives de connexion relèvent
+du sujet B (backend) et ne sont pas encore activées ; HSTS est prévu mais reste désactivé tant que
+l'application est servie en HTTP local.
+
+### Contrat d'API
+
+Le fichier [`docs/api/openapi.yaml`](docs/api/openapi.yaml) décrit chaque point d'accès, les rôles requis
+et les erreurs possibles. Pour le visualiser : coller son contenu dans
+[editor.swagger.io](https://editor.swagger.io).
+
+### Pipelines GitHub Actions
 
 | Workflow | Déclencheur | Rôle |
 | --- | --- | --- |
-| CI Backend | PR / push touchant `backend/` | Compilation et tests Maven |
-| CI Frontend | PR / push touchant `frontend/` | Lint, tests, build, `npm audit` |
+| CI Backend | PR / push sur `main` touchant `backend/` | Compilation et tests Maven |
+| CI Frontend | PR / push sur `main` touchant `frontend/` | Lint, tests, build, `npm audit` |
 | Sécurité | Chaque PR, push sur `main`, chaque lundi | Gitleaks (secrets), CodeQL (SAST), revue des dépendances |
 | CD – Images Docker | Push sur `main`, tags `v*` | Build, scan Trivy, publication sur `ghcr.io` |
 
 Dependabot propose chaque semaine les mises à jour de dépendances (Maven, npm, Docker, Actions).
+
+### Règles de travail
+
+1. Une branche par tâche (`feature/…`, `fix/…`, `chore/…`), fusionnée par Pull Request.
+2. Messages de commit au format *Conventional Commits* : `feat:`, `fix:`, `chore:`, `ci:`, `docs:`, `test:`.
+3. Chaque Pull Request est relue par le binôme, et la CI doit être verte.
