@@ -11,9 +11,9 @@ L'application sert de support à une démonstration de sécurité frontend (suje
 volontairement une faille **XSS stockée**, puis on la neutralise en trois étapes (**CSP stricte**,
 **correction du code**, **SRI**). Chaque étape est figée par un tag Git et peut être rejouée.
 
-> **Où est le code ?** Tout le projet se trouve sur la branche **`demo/vulnerable`**.
-> Malgré son nom, la pointe de cette branche est l'**état final sécurisé** (tag `demo-3-sri`) ;
-> la version vulnérable est conservée dans le tag `demo-0-vulnerable`.
+> **Quelle version ?** La branche `main` contient l'**état final sécurisé** (tag `demo-3-sri`).
+> La version volontairement vulnérable est conservée dans le tag `demo-0-vulnerable`.
+> La branche `demo/vulnerable`, sur laquelle la démonstration a été construite, est identique à `main`.
 
 ## Sommaire
 
@@ -39,10 +39,10 @@ Le port **3000** doit être libre sur la machine.
 
 ## 2. Du clone à l'application lancée
 
-**Étape 1 – Cloner le dépôt sur la bonne branche**
+**Étape 1 – Cloner le dépôt**
 
 ```bash
-git clone -b demo/vulnerable https://github.com/wade88mamadou/daa-owasp-securite.git
+git clone https://github.com/wade88mamadou/daa-owasp-securite.git
 cd daa-owasp-securite
 ```
 
@@ -148,7 +148,7 @@ Puis recharger la page **sans le cache** (Ctrl+Maj+R). Recommencer avec `demo-1-
 `demo-2-code-corrige` et `demo-3-sri`. La base est conservée entre les étapes : la question piégée
 publiée à l'étape 0 reste en place, ce qui permet de voir chaque protection agir sur la même donnée.
 
-Pour revenir à la version finale : `git checkout demo/vulnerable`, puis `docker compose up --build -d`.
+Pour revenir à la version finale : `git checkout main`, puis `docker compose up --build -d`.
 
 > La version `demo-0-vulnerable` est volontairement vulnérable. Elle ne doit être lancée qu'en local,
 > pour la démonstration.
@@ -249,7 +249,7 @@ qui n'est présent que dans la version Docker. La démonstration de sécurité s
 
 | Symptôme | Cause probable | Solution |
 | --- | --- | --- |
-| Le dossier cloné ne contient que `README.md` et `.env.example` | Clone sur la branche `main` | `git checkout demo/vulnerable` |
+| Message `You are in 'detached HEAD' state` après `git checkout demo-…` | Normal : on consulte un tag | Rien à faire ; `git checkout main` pour revenir |
 | `port is already allocated` (3000) | Port déjà utilisé | Fermer l'autre application, ou changer `"3000:8080"` dans `docker-compose.yml` |
 | Avertissements `variable is not set` au lancement | Fichier `.env` absent | Refaire l'étape 2 |
 | Page blanche ou erreur 502 juste après le lancement | Backend encore en démarrage | Attendre 20 à 30 secondes ; `docker compose logs backend` |
