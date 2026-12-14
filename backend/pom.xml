@@ -37,6 +37,17 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
         </dependency>
+        <!-- Limitation du débit (sujet B, B3) : seaux à jetons par adresse IP -->
+        <dependency>
+            <groupId>com.bucket4j</groupId>
+            <artifactId>bucket4j_jdk17-core</artifactId>
+            <version>8.23.0</version>
+        </dependency>
+        <!-- Cache borné qui oublie les adresses inactives (évite une fuite mémoire) -->
+        <dependency>
+            <groupId>com.github.ben-manes.caffeine</groupId>
+            <artifactId>caffeine</artifactId>
+        </dependency>
         <!-- Base de données : JPA + PostgreSQL + migrations Flyway -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

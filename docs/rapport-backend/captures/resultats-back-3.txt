@@ -1,0 +1,20 @@
+Tag back-3-rate-limit — résultats observés, 2026-12-14
+
+Étape 3a — limitation du débit (Bucket4j), nginx PAS encore corrigé (commit intermédiaire)
+  Formulaire de connexion, awa.diop@uadb.sn :
+    5 mauvais mots de passe                     -> 401 x5
+    6e tentative AVEC LE BON mot de passe       -> 429, message affiché : « Trop de tentatives. Réessayez dans N secondes. »
+    (étape 0 : 401 à l'infini, aucune limite)
+  Journal :
+    WARN securite : Limite atteinte (connexion) : POST /api/auth/login depuis 172.20.0.1 ; nouvel essai possible dans 39 s
+
+  Contournement par X-Forwarded-For (console F12, adresse réelle déjà bloquée) :
+    6 tentatives normales                                 -> 401 401 401 401 429 429
+    même tentative + en-tête X-Forwarded-For: 203.0.113.7 -> 401 (le mot de passe est de nouveau testé)
+    même tentative + en-tête X-Forwarded-For: 203.0.113.8 -> 401
+  Journal : « Échec de connexion pour awa.diop@uadb.sn depuis 203.0.113.7 » : le backend croit l'adresse inventée.
+  Cause : nginx ajoute l'adresse réelle À LA SUITE de l'en-tête envoyé par le client ($proxy_add_x_forwarded_for) ;
+  Tomcat fait confiance au proxy nginx (réseau Docker interne) et retient la première adresse « externe » : celle du client.
+
+Note : en local avec Docker, tous les navigateurs de la machine arrivent par la passerelle 172.20.0.1 et partagent donc
+le même seau. En production derrière un vrai réseau, chaque client a sa propre adresse.

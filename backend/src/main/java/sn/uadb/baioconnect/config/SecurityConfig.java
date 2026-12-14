@@ -2,6 +2,7 @@ package sn.uadb.baioconnect.config;
 
 import java.nio.charset.StandardCharsets;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -21,6 +22,7 @@ import org.springframework.security.web.authentication.logout.HttpStatusReturnin
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfFilter;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
@@ -37,14 +39,22 @@ import sn.uadb.baioconnect.common.ErrorResponse;
  * La session (durée, cookie HttpOnly / SameSite / Secure) est réglée dans application.yml.
  *
  * Protection CSRF : jeton XSRF-TOKEN / X-XSRF-TOKEN (csrf.spa()).
- * Sujet B – étape suivante : limitation du débit (back-3).
+ * Limitation du débit par IP : RateLimitFilter (Bucket4j), 429 + Retry-After.
  */
 @Configuration
 @EnableMethodSecurity
 public class SecurityConfig {
 
+    /** Désactivable uniquement pour les tests qui ne portent pas sur la limitation du débit. */
+    @Value("${baio.rate-limit.enabled:true}")
+    private boolean rateLimitEnabled;
+
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
+        if (rateLimitEnabled) {
+            // B3 : limitation du débit par IP, avant le CSRF et l'authentification
+            http.addFilterBefore(new RateLimitFilter(RateLimitFilter.defaultRules()), CsrfFilter.class);
+        }
         http
                 // B2 corrigé : protection CSRF pour application monopage (React).
                 //  - le serveur dépose un jeton aléatoire dans le cookie XSRF-TOKEN (lisible par notre JavaScript) ;

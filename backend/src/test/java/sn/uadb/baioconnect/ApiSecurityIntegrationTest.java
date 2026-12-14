@@ -45,7 +45,7 @@ import sn.uadb.baioconnect.user.UserRepository;
  * Vérifie les règles d'accès de l'API sur une vraie base PostgreSQL.
  * Chaque test est annulé (rollback) à la fin : la base reste propre.
  */
-@SpringBootTest
+@SpringBootTest(properties = "baio.rate-limit.enabled=false") // la limitation du débit a ses propres tests
 @Transactional
 class ApiSecurityIntegrationTest {
 
