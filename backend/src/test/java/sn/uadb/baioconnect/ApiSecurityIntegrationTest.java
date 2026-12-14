@@ -154,6 +154,14 @@ class ApiSecurityIntegrationTest {
                 .andExpect(status().isForbidden());
     }
 
+    /** Seconde barrière : même avec un jeton valide, le serveur n'accepte plus que du JSON. */
+    @Test
+    void uneRequeteTextPlainEstRefuseeMemeAvecJeton() throws Exception {
+        mvc.perform(post("/api/posts/{id}/comments", post.getId()).with(csrf()).with(user(AWA).roles("STUDENT"))
+                        .contentType(MediaType.TEXT_PLAIN).content("{\"content\":\"Avec jeton\"}"))
+                .andExpect(status().isUnsupportedMediaType());
+    }
+
     @Test
     void unJetonCsrfInvalideEstRefuse() throws Exception {
         mvc.perform(delete("/api/comments/{id}", awaComment.getId()).with(user(AWA).roles("STUDENT"))
