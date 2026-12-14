@@ -245,7 +245,7 @@ add(
     ['back-2-csrf', 'Jeton CSRF, JSON uniquement', '403', '403', '401'],
     ['back-3-rate-limit', 'Bucket4j, nginx corrigé (X-Forwarded-For)', '403', '403', '429'],
   ], [2300, 4238, 1033, 1033, 1034]),
-  P('Les colonnes B1, B2 et B3 indiquent le code HTTP obtenu par l\'attaque à chaque étape : **B1** = un étudiant archive une annonce, **B2** = requête envoyée sans jeton CSRF, **B3** = 6e tentative de connexion en moins d\'une minute.'),
+  P('Les colonnes B1, B2 et B3 indiquent le code HTTP obtenu par l\'attaque à chaque étape : **B1** = un étudiant archive une annonce, **B2** = requête envoyée sans jeton CSRF, **B3** = 6e tentative de connexion d\'affilée.'),
   P('Les étapes B2 et B3 comportent chacune un **commit intermédiaire** volontaire : il isole l\'effet d\'une mesure (le jeton CSRF seul, puis la limitation du débit avant la correction de nginx) pour montrer précisément ce qui bloque l\'attaque.'),
   ...TABLE([
     ['Commit', 'Message'],
@@ -413,12 +413,12 @@ add(
     .map((l) => `${(l.match(/T(\d\d:\d\d:\d\d)/) || [])[1]}  WARN  ${l.split(' : ').slice(1).join(' : ').trim()}`).join('\n'),
     'Journal du backend : 6 échecs en 6 secondes'),
   H2('6.3 La correction : seaux de jetons Bucket4j'),
-  P('Nous avons ajouté un filtre `RateLimitFilter`, placé **avant** le filtre CSRF et l\'authentification : une tentative est décomptée même si elle est mal formée. Chaque adresse IP dispose, pour chaque règle, d\'un « seau » de jetons ; chaque requête en consomme un ; le seau se remplit à la fin de chaque période.'),
+  P('Nous avons ajouté un filtre `RateLimitFilter`, placé **avant** le filtre CSRF et l\'authentification : une tentative est décomptée même si elle est mal formée. Chaque adresse IP dispose, pour chaque règle, d\'un « seau » de jetons ; chaque requête en consomme un ; les jetons reviennent **progressivement** (par exemple 5 jetons répartis sur 5 minutes pour la connexion, soit 1 par minute).'),
   ...TABLE([
     ['Règle', 'Requêtes concernées', 'Limite par IP', 'Menace visée'],
-    ['connexion', 'POST /api/auth/login', '5 par minute', 'Force brute sur les mots de passe'],
-    ['inscription', 'POST /api/auth/register', '3 par 10 minutes', 'Création de faux comptes en masse'],
-    ['écriture', 'Autres POST, PUT, DELETE sur /api/', '30 par minute', 'Spam, abus de l\'API'],
+    ['connexion', 'POST /api/auth/login', '5 d\'affilée, puis 1 par minute', 'Force brute sur les mots de passe'],
+    ['inscription', 'POST /api/auth/register', '3 d\'affilée, puis 1 toutes les 3 min 20 s', 'Création de faux comptes en masse'],
+    ['écriture', 'Autres POST, PUT, DELETE sur /api/', '30 d\'affilée, puis 1 toutes les 2 s', 'Spam, abus de l\'API'],
     ['(aucune)', 'GET (lectures)', 'Non limité', '–'],
   ], [1500, 3000, 1800, 3338]),
   ...CODE([
@@ -456,6 +456,22 @@ add(
   ].join('\n'), 'Après – frontend/nginx.conf'),
   P('Au-delà du contournement de la limite, cette faille **faussait aussi les journaux d\'audit** : une enquête après incident aurait suivi une fausse adresse.'),
   ...FIG('b3-3-console-xff-429.png', 'Console F12 : avec une fausse adresse X-Forwarded-For, la réponse reste 429', 620, 300),
+  H2('6.6 Un second défaut trouvé en test : la fenêtre fixe'),
+  P('La première version remplissait le seau **d\'un bloc, toutes les 60 secondes** (« 5 essais par minute », `refillIntervally`). Les tests automatisés, qui envoient 6 essais en 2 secondes, étaient toujours bloqués. Mais lors de la vérification manuelle, une série de 7 essais tapés à vitesse humaine a obtenu **6 × 401 puis 200, sans aucun 429** : la série avait chevauché le remplissage du seau.'),
+  P('Une fenêtre fixe laisse en effet passer 5 essais en fin de fenêtre puis 5 au début de la suivante. Nous sommes passés à un **remplissage progressif** (`refillGreedy`) : 5 essais d\'affilée, puis 1 jeton regagné par minute. Le blocage de la 6e tentative ne dépend plus du moment choisi, et la limite est plus stricte (au plus 1 440 essais par jour et par adresse au lieu de 7 200).'),
+  ...TABLE([
+    ['Essais espacés de 6 s', 'Fenêtre fixe (5/min)', 'Remplissage progressif'],
+    ['1 à 5 (mauvais mot de passe)', '401', '401'],
+    ['6 (mauvais mot de passe, t = 30 s)', '401 si la fenêtre a changé', '**429** (Retry-After : 22)'],
+    ['7 (bon mot de passe, t = 36 s)', '**200 : connexion réussie**', '**429** (Retry-After : 15)'],
+  ], [3600, 3019, 3019]),
+  ...CODE([
+    'Bandwidth.builder().capacity(rule.capacity())',
+    '        .refillGreedy(rule.capacity(), rule.period())     // avant : .refillIntervally(…)',
+    '        .build()',
+    '// connexion : capacity 5, period 5 min  →  5 d\'affilée, puis 1 par minute',
+  ].join('\n'), 'Après – RateLimitFilter.java'),
+  P('Ce défaut illustre l\'intérêt de **vérifier à la main, à vitesse humaine**, en plus des tests automatisés : un test qui envoie toutes ses requêtes instantanément ne pouvait pas le révéler.'),
 );
 
 // 7. Tests
@@ -494,7 +510,7 @@ add(
     ['A01 – Broken Access Control', 'B1 : règle d\'URL trop permissive', 'Motif corrigé, denyAll, @PreAuthorize'],
     ['A01 – Broken Access Control (CWE-352)', 'B2 : requête forgée intersite (CSRF)', 'Jeton CSRF, JSON uniquement, cookie SameSite=Strict'],
     ['A02 – Security Misconfiguration', 'X-Forwarded-For relayé par nginx ; index.html en cache', 'nginx : $remote_addr ; revalidation de index.html'],
-    ['A07 – Authentication Failures', 'B3 : force brute sur la connexion ; session', 'Bucket4j 5/min ; session 30 min, HttpOnly'],
+    ['A07 – Authentication Failures', 'B3 : force brute sur la connexion ; session', 'Bucket4j (5 puis 1/min) ; session 30 min, HttpOnly'],
     ['A09 – Security Logging & Alerting Failures', 'Refus non tracés ; adresse falsifiable', 'Logger « securite » ; adresse réelle'],
     ['OWASP API4:2023 – Unrestricted Resource Consumption', 'Abus des écritures de l\'API', 'Limites par règle, 429 + Retry-After'],
   ], [3300, 3300, 3038]),
@@ -503,7 +519,7 @@ add(
 // 9. Limites
 add(
   H1('9. Limites et pistes d\'amélioration'),
-  BUL('**Fenêtre fixe d\'une minute** : un attaquant peut faire 5 essais en fin de fenêtre et 5 au début de la suivante. Au pire 5 essais par minute et par adresse, soit 7 200 par jour, contre des milliers par minute sans limite. Un remplissage progressif (`refillGreedy`) lisserait ce pic.'),
+  BUL('**Débit résiduel** : après la rafale de 5 essais, un attaquant patient garde 1 essai par minute et par adresse, soit au plus 1 440 par jour, contre des milliers par minute sans limite. C\'est suffisant contre la force brute en ligne, à condition d\'imposer des mots de passe non triviaux.'),
   BUL('**Limite en mémoire** : avec plusieurs instances du backend, chaque instance aurait ses propres seaux. Il faudrait un stockage partagé (Bucket4j propose Redis ou JDBC).'),
   BUL('**Pas de verrouillage de compte** après N échecs : choix assumé, car un attaquant pourrait bloquer volontairement le compte d\'un autre étudiant (déni de service). Une attaque distribuée sur de nombreuses adresses resterait possible ; une limite par compte avec délai croissant, un CAPTCHA ou une authentification à deux facteurs pour les agents la compléteraient.'),
   BUL('**Adresse partagée en local** : avec Docker Desktop, tous les navigateurs de la machine arrivent par la passerelle `172.20.0.1` et partagent donc le même seau. En production, chaque client a sa propre adresse. Derrière un équilibreur de charge, il faudrait n\'accepter `X-Forwarded-For` que de ce proxy de confiance.'),
@@ -536,7 +552,7 @@ add(
   ].join('\n')),
   NUM('Recharger la page **sans le cache** (Ctrl+Maj+R) et **se reconnecter** : chaque reconstruction efface les sessions.', 'rejouer'),
   NUM('**B1** et **B2** : ouvrir la console (F12), coller les blocs fournis dans le README, section « 4 bis ».', 'rejouer'),
-  NUM('**B3** : saisir 5 mauvais mots de passe puis le bon dans le formulaire de connexion ; attendre une minute avant de recommencer.', 'rejouer'),
+  NUM('**B3** : saisir 5 mauvais mots de passe puis le bon dans le formulaire de connexion, à son rythme ; attendre 5 minutes avant de recommencer (le seau se remplit d\'un jeton par minute).', 'rejouer'),
   NUM('Comparer avec le tableau de la section 3 et lire les journaux : `docker compose logs backend | grep securite`.', 'rejouer'),
   H2('10.4 Lancer les tests'),
   ...CODE([
@@ -558,7 +574,7 @@ add(
   P('Le sujet B a permis de montrer, sur une application réelle, que la sécurité d\'un backend ne repose pas sur une seule mesure mais sur des **barrières indépendantes** :'),
   BUL('**Spring Security** : une erreur d\'un seul caractère dans un motif d\'URL suffisait à laisser un étudiant archiver les annonces ; le refus par défaut et `@PreAuthorize` rendent ce type d\'erreur sans conséquence.'),
   BUL('**CSRF** : le jeton bloque à lui seul la requête forgée ; le refus du `text/plain` et le cookie `SameSite=Strict` ajoutent deux barrières supplémentaires.'),
-  BUL('**Limitation du débit** : la force brute passe de plusieurs milliers d\'essais par minute à cinq ; la correction de nginx empêche de contourner la limite en falsifiant son adresse.'),
+  BUL('**Limitation du débit** : la force brute passe de plusieurs milliers d\'essais par minute à cinq, puis un par minute ; la correction de nginx empêche de contourner la limite en falsifiant son adresse.'),
   P('Chaque étape est figée par un tag, démontrée dans l\'interface, journalisée par le serveur et vérifiée par des tests automatisés : la démonstration est entièrement **reproductible** à partir du dépôt.'),
 );
 

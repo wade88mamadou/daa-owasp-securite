@@ -33,6 +33,14 @@ Tests automatisés (mvn test) : 29 réussis, dont RateLimitIntegrationTest
   - laQuatriemeInscriptionEstBloquee         (429)
 
 Choix discuté dans le rapport : pas de verrouillage du compte après N échecs (un attaquant pourrait bloquer
-volontairement le compte d'un autre étudiant). Limite connue : fenêtre fixe d'une minute (5 essais en fin de
-fenêtre + 5 au début de la suivante sont possibles) ; au pire 5 essais/min/IP, soit 7 200 par jour au lieu
-de plusieurs milliers par minute sans limite.
+volontairement le compte d'un autre étudiant).
+
+Correction après vérification manuelle (fenêtre fixe -> remplissage progressif)
+  Vérification à vitesse humaine avec la première version (5/min, refillIntervally) : 6 x 401 puis 200, aucun 429 :
+  la série avait chevauché le remplissage du seau (fenêtre fixe).
+  Nouvelle règle : 5 essais d'affilée, puis 1 jeton regagné par minute (refillGreedy, 5 jetons sur 5 min).
+  Essais espacés de 6 s (curl) :
+    t=0s..24s essais 1-5 (faux)            -> 401 x5
+    t=30s     essai 6 (faux)               -> 429  Retry-After: 22
+    t=36s     essai 7 (BON mot de passe)   -> 429  Retry-After: 15
+  Au plus 1 440 essais par jour et par adresse (au lieu de 7 200 avec la fenêtre fixe).

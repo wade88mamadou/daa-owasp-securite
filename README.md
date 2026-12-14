@@ -221,10 +221,10 @@ de taper « autoriser le collage » la première fois). Coller chaque bloc en en
   console.log('text/plain sans jeton →', sans.status, '| avec jeton →', avec.status); }
 ```
 
-**B3 – dans le formulaire de connexion** : saisir 5 fois un mauvais mot de passe, puis le bon. Sur
-`back-3-rate-limit`, la 6e tentative affiche « Trop de tentatives. Réessayez dans N secondes. ». Attendre
-une minute avant de recommencer : en local, tous les navigateurs de la machine partagent la même adresse IP
-(passerelle Docker) et donc la même limite.
+**B3 – dans le formulaire de connexion** : saisir 5 fois un mauvais mot de passe, puis le bon, à son rythme.
+Sur `back-3-rate-limit`, la 6e tentative affiche « Trop de tentatives. Réessayez dans N secondes. »
+(5 essais d'affilée, puis 1 par minute). Attendre 5 minutes avant de recommencer : en local, tous les
+navigateurs de la machine partagent la même adresse IP (passerelle Docker) et donc la même limite.
 
 **Journaux de sécurité** (refus d'accès, jetons CSRF rejetés, limites atteintes) :
 
@@ -338,7 +338,7 @@ qui n'est présent que dans la version Docker. La démonstration de sécurité s
 | L'ancienne version s'affiche après un changement de tag | Cache du navigateur ou image non reconstruite | Relancer avec `--build`, puis Ctrl+Maj+R |
 | 403 « Jeton CSRF manquant ou invalide » à la connexion (tags `back-2` et `back-3`) | Ancienne page en cache, sans gestion du jeton | Ctrl+Maj+R, ou fenêtre de navigation privée |
 | 401 sur toutes les actions après `docker compose up --build` | Backend redémarré : sessions effacées | Se reconnecter |
-| 429 « Trop de tentatives » | Limite de débit atteinte (partagée par tous les navigateurs de la machine) | Attendre le délai indiqué |
+| 429 « Trop de tentatives » | Limite de débit atteinte (partagée par tous les navigateurs de la machine) | Attendre le délai indiqué (1 essai regagné par minute) |
 
 ## 9. Architecture, API et pipelines
 

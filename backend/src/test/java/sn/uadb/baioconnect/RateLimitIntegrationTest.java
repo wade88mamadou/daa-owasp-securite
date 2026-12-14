@@ -46,7 +46,8 @@ class RateLimitIntegrationTest {
         }
         mvc.perform(login("10.0.0.1"))
                 .andExpect(status().isTooManyRequests())
-                .andExpect(header().exists("Retry-After"))
+                // 1 jeton regagné par minute : l'attente annoncée ne dépasse jamais 60 s
+                .andExpect(header().string("Retry-After", org.hamcrest.Matchers.matchesPattern("[1-9]|[1-5][0-9]|60")))
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.startsWith("Trop de tentatives")));
     }
 

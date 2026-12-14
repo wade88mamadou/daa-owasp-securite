@@ -29,8 +29,11 @@ import sn.uadb.baioconnect.common.ErrorResponse;
  * Limitation du débit par adresse IP (sujet B, B3 ; OWASP A07 et API4:2023).
  *
  * Algorithme du seau à jetons (Bucket4j) : chaque adresse IP dispose d'un seau de N jetons par règle ;
- * chaque requête en consomme un ; le seau se remplit entièrement à la fin de chaque période.
- * Seau vide → 429 Too Many Requests + en-tête Retry-After.
+ * chaque requête en consomme un ; les jetons reviennent PROGRESSIVEMENT (N jetons répartis sur la période,
+ * « refillGreedy »). Seau vide → 429 Too Many Requests + en-tête Retry-After.
+ *
+ * Pourquoi progressif : avec un remplissage d'un bloc à heure fixe (fenêtre fixe), une série d'essais à
+ * cheval sur deux fenêtres passait (5 en fin de fenêtre + 5 au début de la suivante).
  *
  * Placé AVANT le filtre CSRF et l'authentification : une tentative de force brute est décomptée
  * même si elle est mal formée.
@@ -66,11 +69,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /** Limites retenues pour BAIO Connect (volontairement strictes pour la démonstration). */
     public static List<Rule> defaultRules() {
         return List.of(
-                // Connexion : 5 essais par minute et par IP → la 6e tentative est bloquée
-                new Rule("connexion", HttpMethod.POST, "/api/auth/login", true, 5, Duration.ofMinutes(1)),
-                // Inscription : 3 comptes par 10 minutes et par IP (création de faux comptes en masse)
+                // Connexion : 5 essais d'affilée, puis 1 par minute (5 jetons regagnés sur 5 min) → la 6e est bloquée
+                new Rule("connexion", HttpMethod.POST, "/api/auth/login", true, 5, Duration.ofMinutes(5)),
+                // Inscription : 3 comptes d'affilée, puis 1 toutes les 3 min 20 s (faux comptes en masse)
                 new Rule("inscription", HttpMethod.POST, "/api/auth/register", true, 3, Duration.ofMinutes(10)),
-                // Autres écritures (questions, annonces…) : 30 par minute et par IP (spam)
+                // Autres écritures (questions, annonces…) : 30 d'affilée, puis 1 toutes les 2 s (spam)
                 new Rule("ecriture", null, "/api/", false, 30, Duration.ofMinutes(1)));
     }
 
@@ -113,7 +116,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static Bucket newBucket(Rule rule) {
         return Bucket.builder()
                 .addLimit(Bandwidth.builder().capacity(rule.capacity())
-                        .refillIntervally(rule.capacity(), rule.period()).build())
+                        .refillGreedy(rule.capacity(), rule.period()).build())
                 .build();
     }
 }

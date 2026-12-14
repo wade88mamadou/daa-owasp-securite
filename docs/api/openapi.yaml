@@ -13,8 +13,8 @@ info:
     l'en-tête `X-XSRF-TOKEN`, dont la valeur est lue dans le cookie `XSRF-TOKEN` (obtenu via `GET /api/auth/csrf`).
     Sans jeton valide : 403 « Jeton CSRF manquant ou invalide ». Les corps de requête sont en `application/json` uniquement.
 
-    **Limitation du débit** (par adresse IP, toutes les écritures) : connexion 5/min, inscription 3/10 min,
-    autres écritures 30/min. Au-delà : 429 avec l'en-tête `Retry-After`. Les lectures (GET) ne sont pas limitées.
+    **Limitation du débit** (par adresse IP, toutes les écritures) : connexion 5 d'affilée puis 1/min,
+    inscription 3 puis 1 toutes les 3 min 20 s, autres écritures 30 puis 1 toutes les 2 s (remplissage progressif). Au-delà : 429 avec l'en-tête `Retry-After`. Les lectures (GET) ne sont pas limitées.
 
     **Erreurs** : toujours au format `Error`, sans trace technique (A10).
 servers:
