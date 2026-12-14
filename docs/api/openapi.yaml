@@ -1,14 +1,20 @@
 openapi: 3.1.0
 info:
   title: BAIO Connect API
-  version: 0.1.0
+  version: 0.2.0
   description: |
     API REST de BAIO Connect (projet OWASP – Développement d'Application Avancée, UADB).
 
-    **Authentification** : session Spring Security transportée par un cookie `HttpOnly; Secure; SameSite=Strict`.
+    **Authentification** : session Spring Security transportée par le cookie `JSESSIONID`
+    (`HttpOnly; SameSite=Strict`, `Secure` en production), expirée après 30 min d'inactivité.
+    Toute route non décrite ici est refusée (403), même pour un utilisateur connecté.
 
-    **CSRF** : toute requête POST, PUT ou DELETE doit porter l'en-tête `X-XSRF-TOKEN`,
-    dont la valeur est lue dans le cookie `XSRF-TOKEN` (obtenu via `GET /api/auth/csrf`).
+    **CSRF** : toute requête POST, PUT ou DELETE (connexion et inscription comprises) doit porter
+    l'en-tête `X-XSRF-TOKEN`, dont la valeur est lue dans le cookie `XSRF-TOKEN` (obtenu via `GET /api/auth/csrf`).
+    Sans jeton valide : 403 « Jeton CSRF manquant ou invalide ». Les corps de requête sont en `application/json` uniquement.
+
+    **Limitation du débit** (par adresse IP, toutes les écritures) : connexion 5/min, inscription 3/10 min,
+    autres écritures 30/min. Au-delà : 429 avec l'en-tête `Retry-After`. Les lectures (GET) ne sont pas limitées.
 
     **Erreurs** : toujours au format `Error`, sans trace technique (A10).
 servers:
@@ -55,7 +61,8 @@ paths:
           description: Cookie `XSRF-TOKEN` déposé
           headers:
             Set-Cookie:
-              schema: { type: string, example: 'XSRF-TOKEN=3f2a...; Path=/; SameSite=Strict' }
+              schema: { type: string, example: 'XSRF-TOKEN=5e6d7518-223a-4eed-a028-f262ceaee5b5; Path=/' }
+              description: Non HttpOnly (volontaire) – le JavaScript de l'application doit pouvoir le lire.
 
   /api/auth/register:
     post:
@@ -84,6 +91,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /api/auth/login:
     post:
@@ -278,6 +286,11 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+        '415':
+          description: Type de contenu refusé (seul application/json est accepté)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
         '429': { $ref: '#/components/responses/TooManyRequests' }
 
   /api/comments/{id}:
@@ -322,8 +335,8 @@ components:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: SESSION
-      description: Cookie de session HttpOnly déposé par /api/auth/login
+      name: JSESSIONID
+      description: Cookie de session HttpOnly et SameSite=Strict déposé par /api/auth/login
 
   parameters:
     Id:
@@ -360,11 +373,11 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
     TooManyRequests:
-      description: Trop de requêtes (rate-limiting)
+      description: Trop de requêtes (limitation du débit par adresse IP)
       headers:
         Retry-After:
           description: Secondes à attendre avant de réessayer
-          schema: { type: integer }
+          schema: { type: integer, example: 42 }
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }

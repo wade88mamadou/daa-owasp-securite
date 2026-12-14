@@ -1,4 +1,4 @@
-# BAIO Connect – Sécurité frontend OWASP (XSS, CSP, SRI)
+# BAIO Connect – Sécurité OWASP : frontend (XSS, CSP, SRI) et backend (Spring Security, CSRF, rate-limiting)
 
 Projet en binôme – Développement Web Avancé, Master 2 SI, UADB (2025-2026).
 Mamadou WADE et Arame Bacar CISSE – Enseignant : Dr Maodo DIOP.
@@ -11,9 +11,16 @@ L'application sert de support à une démonstration de sécurité frontend (suje
 volontairement une faille **XSS stockée**, puis on la neutralise en trois étapes (**CSP stricte**,
 **correction du code**, **SRI**). Chaque étape est figée par un tag Git et peut être rejouée.
 
+Le **sujet B** sécurise le backend selon la même méthode : trois failles volontaires (règle Spring Security
+mal écrite, CSRF, force brute sur la connexion), puis leur correction en trois étapes (**Spring Security**,
+**jeton CSRF**, **limitation du débit**), figées par les tags `back-*` (voir [section 4 bis](#4-bis-sujet-b--rejouer-la-démonstration-backend)).
+
 > **Quelle version ?** La branche `main` contient l'**état final sécurisé** (tag `demo-3-sri`).
 > La version volontairement vulnérable est conservée dans le tag `demo-0-vulnerable`.
 > La branche `demo/vulnerable`, sur laquelle la démonstration a été construite, est identique à `main`.
+>
+> **Sujet B (backend)** : développé sur la branche `demo/backend`, dont l'état final est le tag
+> `back-3-rate-limit` ; la version vulnérable du backend est le tag `back-0-vulnerable`.
 
 ## Sommaire
 
@@ -21,6 +28,7 @@ volontairement une faille **XSS stockée**, puis on la neutralise en trois étap
 2. [Du clone à l'application lancée](#2-du-clone-à-lapplication-lancée)
 3. [Tester l'application](#3-tester-lapplication)
 4. [Rejouer la démonstration de sécurité](#4-rejouer-la-démonstration-de-sécurité)
+   - [4 bis. Sujet B – rejouer la démonstration backend](#4-bis-sujet-b--rejouer-la-démonstration-backend)
 5. [Vérifier les protections en ligne de commande](#5-vérifier-les-protections-en-ligne-de-commande)
 6. [Tests automatisés](#6-tests-automatisés)
 7. [Développement sans Docker](#7-développement-sans-docker)
@@ -153,6 +161,79 @@ Pour revenir à la version finale : `git checkout main`, puis `docker compose up
 > La version `demo-0-vulnerable` est volontairement vulnérable. Elle ne doit être lancée qu'en local,
 > pour la démonstration.
 
+## 4 bis. Sujet B – rejouer la démonstration backend
+
+Le rapport détaillé (`docs/rapport-backend/`) explique chaque scénario ; les captures et les résultats
+observés à chaque étape sont dans `docs/rapport-backend/captures/`.
+
+**Récupérer la branche du sujet B**
+
+```bash
+git clone https://github.com/wade88mamadou/daa-owasp-securite.git
+cd daa-owasp-securite
+git checkout demo/backend          # état final du sujet B (= tag back-3-rate-limit)
+cp .env.example .env               # si ce n'est pas déjà fait (Windows : copy .env.example .env)
+docker compose up --build -d
+```
+
+Attendre que `curl http://localhost:3000/api/health` réponde 200, puis ouvrir http://localhost:3000.
+
+**Les étapes**
+
+| Tag | État | B1 – étudiant archive une annonce | B2 – question en `text/plain` sans jeton | B3 – 6e tentative de connexion |
+| --- | --- | --- | --- | --- |
+| `back-0-vulnerable` | 3 failles volontaires | **204** (l'annonce disparaît) | **201** (question publiée) | **401** (aucune limite) |
+| `back-1-spring-security` | Règles corrigées, refus par défaut, `@PreAuthorize`, session durcie | **403** | 201 | 401 |
+| `back-2-csrf` | Jeton CSRF + JSON uniquement | 403 | **403** (et **415** avec jeton) | 401 |
+| `back-3-rate-limit` | Limitation du débit Bucket4j + nginx corrigé | 403 | 403 | **429** + « Réessayez dans N secondes » |
+
+Pour passer d'une étape à l'autre :
+
+```bash
+git checkout back-0-vulnerable     # puis back-1-spring-security, back-2-csrf, back-3-rate-limit
+docker compose up --build -d
+```
+
+Puis **Ctrl+Maj+R** dans le navigateur (le cache peut garder l'ancienne page) et **se reconnecter** :
+chaque reconstruction du backend efface les sessions.
+
+**Compte étudiant** : s'inscrire via le bouton **Inscription** (par exemple `awa.diop@uadb.sn`), puis se connecter.
+
+**B1 et B2 – dans la console du navigateur** (connecté comme étudiant, **F12 → Console** ; Chrome demande
+de taper « autoriser le collage » la première fois). Coller chaque bloc en entier, accolades comprises :
+
+```js
+// B1 : un étudiant tente d'archiver la première annonce de la liste
+{ await fetch('/api/auth/csrf');
+  const jeton = decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || [])[1] || '');
+  const me = await fetch('/api/auth/me').then(r => r.json());
+  const id = (await fetch('/api/posts').then(r => r.json())).content[0].id;
+  const r = await fetch('/api/posts/' + id, { method: 'DELETE', headers: { 'X-XSRF-TOKEN': jeton } });
+  console.log('rôle :', me.role, '| DELETE /api/posts/' + id, '→', r.status); }
+```
+
+```js
+// B2 : requête qu'enverrait un formulaire d'un autre site (text/plain, sans jeton), puis avec jeton
+{ await fetch('/api/auth/csrf');
+  const jeton = decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || [])[1] || '');
+  const sans = await fetch('/api/posts/1/comments', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ content: 'B2 sans jeton' }) });
+  const avec = await fetch('/api/posts/1/comments', { method: 'POST', headers: { 'Content-Type': 'text/plain', 'X-XSRF-TOKEN': jeton }, body: JSON.stringify({ content: 'B2 avec jeton' }) });
+  console.log('text/plain sans jeton →', sans.status, '| avec jeton →', avec.status); }
+```
+
+**B3 – dans le formulaire de connexion** : saisir 5 fois un mauvais mot de passe, puis le bon. Sur
+`back-3-rate-limit`, la 6e tentative affiche « Trop de tentatives. Réessayez dans N secondes. ». Attendre
+une minute avant de recommencer : en local, tous les navigateurs de la machine partagent la même adresse IP
+(passerelle Docker) et donc la même limite.
+
+**Journaux de sécurité** (refus d'accès, jetons CSRF rejetés, limites atteintes) :
+
+```bash
+docker compose logs backend | grep -E "securite|Échec de connexion"
+```
+
+> Le tag `back-0-vulnerable` est volontairement vulnérable : à lancer uniquement en local.
+
 ## 5. Vérifier les protections en ligne de commande
 
 **En-têtes de sécurité**
@@ -209,7 +290,7 @@ un vrai PostgreSQL ; il faut donc d'abord démarrer une base jetable :
 docker run -d --rm --name baio-db-test -e POSTGRES_DB=daa -e POSTGRES_USER=daa -e POSTGRES_PASSWORD=change-moi -p 127.0.0.1:5432:5432 postgres:17-alpine
 
 cd backend
-mvn test         # 15 tests
+mvn test         # 29 tests (accès, CSRF, limitation du débit)
 
 docker stop baio-db-test
 ```
@@ -255,6 +336,9 @@ qui n'est présent que dans la version Docker. La démonstration de sécurité s
 | Page blanche ou erreur 502 juste après le lancement | Backend encore en démarrage | Attendre 20 à 30 secondes ; `docker compose logs backend` |
 | Connexion de l'agent refusée après un changement de `.env` | Le compte a été créé avec l'ancien mot de passe | `docker compose down -v`, puis relancer |
 | L'ancienne version s'affiche après un changement de tag | Cache du navigateur ou image non reconstruite | Relancer avec `--build`, puis Ctrl+Maj+R |
+| 403 « Jeton CSRF manquant ou invalide » à la connexion (tags `back-2` et `back-3`) | Ancienne page en cache, sans gestion du jeton | Ctrl+Maj+R, ou fenêtre de navigation privée |
+| 401 sur toutes les actions après `docker compose up --build` | Backend redémarré : sessions effacées | Se reconnecter |
+| 429 « Trop de tentatives » | Limite de débit atteinte (partagée par tous les navigateurs de la machine) | Attendre le délai indiqué |
 
 ## 9. Architecture, API et pipelines
 
@@ -280,13 +364,20 @@ Seul nginx est exposé (port 3000) ; le backend et la base ne sont joignables qu
 | Échappement du contenu saisi par les utilisateurs (rendu en texte brut par React) | `frontend/src/components/Comments.jsx` |
 | CSP stricte et en-têtes `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` | `frontend/nginx.conf` |
 | SRI (empreintes `sha384`) sur les fichiers JS et CSS | `frontend/vite.config.js` (`vite-plugin-sri3`) |
-| Contrôle d'accès par rôle, session côté serveur, cookie `HttpOnly` | `backend/.../config/SecurityConfig.java` |
+| Contrôle d'accès par rôle, refus par défaut des routes non déclarées | `backend/.../config/SecurityConfig.java` |
+| Seconde barrière `@PreAuthorize` sur les services | `backend/.../post/PostService.java`, `comment/CommentService.java` |
+| Session côté serveur : cookie `HttpOnly` + `SameSite=Strict`, expiration 30 min | `backend/src/main/resources/application.yml` |
+| Protection CSRF (cookie `XSRF-TOKEN`, en-tête `X-XSRF-TOKEN`), JSON uniquement | `SecurityConfig.java`, `frontend/src/api.js`, `CommentController.java` |
+| Limitation du débit par IP (Bucket4j), 429 + `Retry-After` | `backend/.../config/RateLimitFilter.java` |
+| `X-Forwarded-For` écrasé par nginx (adresse réelle du client) | `frontend/nginx.conf` |
+| Journal des événements de sécurité (refus, CSRF, limites) | `backend/.../config/SecurityEventLogger.java` |
 | Mots de passe hachés avec BCrypt | `backend/.../config/SecurityConfig.java` |
 | Secrets hors du dépôt | `.env` (ignoré par Git), `.env.example` |
 
-**Limites connues** : la protection CSRF et la limitation du nombre de tentatives de connexion relèvent
-du sujet B (backend) et ne sont pas encore activées ; HSTS est prévu mais reste désactivé tant que
-l'application est servie en HTTP local.
+**Limites connues** : HSTS et le cookie de session `Secure` sont prévus mais restent désactivés tant que
+l'application est servie en HTTP local (`SESSION_COOKIE_SECURE=true` en production). La limitation du débit
+est en mémoire : avec plusieurs instances du backend, il faudrait un stockage partagé (Redis).
+Pas de verrouillage de compte après N échecs : un attaquant pourrait bloquer volontairement le compte d'un autre.
 
 ### Contrat d'API
 
