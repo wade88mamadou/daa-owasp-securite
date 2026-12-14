@@ -1,0 +1,7 @@
+{
+  "name": "rapport-sujet-b",
+  "private": true,
+  "description": "Génère docs/rapport-backend/Rapport_Sujet_B_Backend.docx à partir des captures",
+  "scripts": { "rapport": "node build.js" },
+  "dependencies": { "docx": "9.5.1" }
+}
