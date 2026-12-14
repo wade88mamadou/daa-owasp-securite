@@ -1,0 +1,6 @@
+backend-1  | 2026-12-14T09:30:29.724Z  WARN 1 --- [baio-connect-backend] [nio-8080-exec-6] s.uadb.baioconnect.auth.AuthController   : Échec de connexion pour awa.diop@uadb.sn depuis 172.20.0.1
+backend-1  | 2026-12-14T09:30:30.867Z  WARN 1 --- [baio-connect-backend] [nio-8080-exec-8] s.uadb.baioconnect.auth.AuthController   : Échec de connexion pour awa.diop@uadb.sn depuis 172.20.0.1
+backend-1  | 2026-12-14T09:30:32.004Z  WARN 1 --- [baio-connect-backend] [nio-8080-exec-7] s.uadb.baioconnect.auth.AuthController   : Échec de connexion pour awa.diop@uadb.sn depuis 172.20.0.1
+backend-1  | 2026-12-14T09:30:33.216Z  WARN 1 --- [baio-connect-backend] [nio-8080-exec-9] s.uadb.baioconnect.auth.AuthController   : Échec de connexion pour awa.diop@uadb.sn depuis 172.20.0.1
+backend-1  | 2026-12-14T09:30:34.357Z  WARN 1 --- [baio-connect-backend] [io-8080-exec-10] s.uadb.baioconnect.auth.AuthController   : Échec de connexion pour awa.diop@uadb.sn depuis 172.20.0.1
+backend-1  | 2026-12-14T09:30:35.471Z  WARN 1 --- [baio-connect-backend] [nio-8080-exec-1] s.uadb.baioconnect.auth.AuthController   : Échec de connexion pour awa.diop@uadb.sn depuis 172.20.0.1

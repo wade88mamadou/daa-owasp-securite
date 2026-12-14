@@ -1,0 +1,13 @@
+Tag back-0-vulnerable — résultats observés dans le navigateur (http://localhost:3000), 2026-12-14
+
+B1 (Spring Security, règle d'URL mal écrite) — connectée comme awa.diop@uadb.sn (STUDENT), console F12 :
+  fetch('/api/posts/2', {method:'DELETE'})            -> 204 No Content   (attendu après correction : 403)
+  L'annonce « Stage de 6 mois… » disparaît de la liste publique.
+
+B2 (CSRF) — même session, console F12 :
+  fetch('/api/posts/1/comments', {method:'POST', headers:{'Content-Type':'text/plain'}, body:'{"content":"Test B2 …"}'})
+                                                      -> 201 Created      (attendu après correction : 403)
+  document.cookie : aucun cookie XSRF-TOKEN ; la question apparaît sous l'annonce 1.
+
+B3 (force brute) — formulaire de connexion, 6 mauvais mots de passe pour awa.diop@uadb.sn :
+  POST /api/auth/login x6                             -> 401 x6, jamais 429 (attendu après correction : 429 dès la 6e)

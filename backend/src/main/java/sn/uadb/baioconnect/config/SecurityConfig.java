@@ -52,7 +52,10 @@ public class SecurityConfig {
                         // Gestion des annonces : agents BAIO uniquement
                         .requestMatchers(HttpMethod.POST, "/api/posts").hasRole("AGENT")
                         .requestMatchers(HttpMethod.PUT, "/api/posts/*").hasRole("AGENT")
-                        .requestMatchers(HttpMethod.DELETE, "/api/posts/*").hasRole("AGENT")
+                        // ⚠️ FAILLE VOLONTAIRE (back-0, scénario B1) : le motif "/api/posts" ne couvre PAS
+                        // "/api/posts/5". DELETE /api/posts/{id} tombe donc dans anyRequest().authenticated() :
+                        // n'importe quel étudiant connecté peut archiver une annonce (A01).
+                        .requestMatchers(HttpMethod.DELETE, "/api/posts").hasRole("AGENT")
                         // Tout le reste exige une connexion (le contrôle du propriétaire se fait dans le service)
                         .anyRequest().authenticated())
                 .exceptionHandling(errors -> errors
