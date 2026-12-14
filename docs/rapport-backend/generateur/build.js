@@ -256,6 +256,7 @@ add(
     ['923aeaa', 'feat(back) : limitation du débit par IP avec Bucket4j'],
     ['e803f53', 'fix(front) : nginx écrase X-Forwarded-For avec l\'adresse réelle'],
     ['dc63414', 'docs : README et contrat OpenAPI pour le sujet B'],
+    ['461e7e5', 'fix(back) : limite de débit à remplissage progressif (voir section 6.6)'],
   ], [1400, 8238]),
   P('Compte utilisé pour les démonstrations : l\'étudiante fictive **Awa Diop** (`awa.diop@uadb.sn`), créée par le bouton « Inscription » de l\'application (identifiants dans `docs/rapport-backend/comptes-de-test.md`).'),
 );
