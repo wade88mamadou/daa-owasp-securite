@@ -18,3 +18,21 @@ Tag back-3-rate-limit — résultats observés, 2026-12-14
 
 Note : en local avec Docker, tous les navigateurs de la machine arrivent par la passerelle 172.20.0.1 et partagent donc
 le même seau. En production derrière un vrai réseau, chaque client a sa propre adresse.
+
+Étape 3b — nginx corrigé : proxy_set_header X-Forwarded-For $remote_addr; (tag back-3-rate-limit)
+  Même test qu'en 3a :
+    6 tentatives normales                                 -> 401 401 401 401 401 429
+    + en-tête X-Forwarded-For: 203.0.113.7                -> 429 (l'en-tête du client est ignoré)
+    + en-tête X-Forwarded-For: 203.0.113.8                -> 429
+  Journal : « Limite atteinte (connexion) … depuis 172.20.0.1 » : seule l'adresse réelle est connue du backend.
+
+Tests automatisés (mvn test) : 29 réussis, dont RateLimitIntegrationTest
+  - laSixiemeTentativeDeConnexionEstBloquee  (401 x5 avec X-RateLimit-Remaining 4..0, puis 429 + Retry-After)
+  - uneAutreAdresseIpNestPasBloquee          (un seau par IP)
+  - lesLecturesNeSontPasLimitees             (40 GET -> 200)
+  - laQuatriemeInscriptionEstBloquee         (429)
+
+Choix discuté dans le rapport : pas de verrouillage du compte après N échecs (un attaquant pourrait bloquer
+volontairement le compte d'un autre étudiant). Limite connue : fenêtre fixe d'une minute (5 essais en fin de
+fenêtre + 5 au début de la suivante sont possibles) ; au pire 5 essais/min/IP, soit 7 200 par jour au lieu
+de plusieurs milliers par minute sans limite.
