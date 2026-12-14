@@ -4,6 +4,7 @@ import java.util.List;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,6 +36,7 @@ public class CommentService {
     }
 
     @Transactional
+    @PreAuthorize("isAuthenticated()")
     public CommentDtos.CommentResponse create(Long postId, String content, User author) {
         Post post = findPublishedPost(postId);
         Comment comment = comments.save(new Comment(content.trim(), post, author));
@@ -43,6 +45,7 @@ public class CommentService {
 
     /** Seul l'auteur peut modifier son message : protection contre l'IDOR (A01, scénario S6). */
     @Transactional
+    @PreAuthorize("isAuthenticated()")
     public CommentDtos.CommentResponse edit(Long commentId, String content, User user) {
         Comment comment = find(commentId);
         if (!comment.isWrittenBy(user)) {
@@ -56,6 +59,7 @@ public class CommentService {
 
     /** L'auteur supprime son message ; un agent BAIO peut supprimer n'importe quel message (modération). */
     @Transactional
+    @PreAuthorize("isAuthenticated()")
     public void delete(Long commentId, User user) {
         Comment comment = find(commentId);
         if (!comment.isWrittenBy(user) && !user.isAgent()) {

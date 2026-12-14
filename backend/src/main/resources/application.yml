@@ -18,6 +18,19 @@ server:
   port: 8080
   # Derrière nginx : lire X-Forwarded-For pour journaliser la vraie IP du client (A09)
   forward-headers-strategy: native
+  servlet:
+    session:
+      # A07 : une session inactive expire (poste partagé en salle info, téléphone perdu…)
+      timeout: 30m
+      # Pas d'identifiant de session dans l'URL (;jsessionid=…), uniquement le cookie
+      tracking-modes: cookie
+      cookie:
+        # Illisible par JavaScript : une faille XSS ne peut pas voler la session
+        http-only: true
+        # Jamais envoyé par une requête venant d'un autre site (première barrière contre le CSRF)
+        same-site: strict
+        # Envoyé uniquement en HTTPS ; à activer en production (SESSION_COOKIE_SECURE=true)
+        secure: ${SESSION_COOKIE_SECURE:false}
   error:
     # A02 / A10 : ne jamais renvoyer de trace technique au client
     include-stacktrace: never

@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -20,18 +21,24 @@ import org.springframework.security.web.authentication.logout.HttpStatusReturnin
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
 import sn.uadb.baioconnect.common.ErrorResponse;
 
 /**
  * Règles d'accès de l'API (A01) et authentification par session (A07).
  *
- * Phase 5 (sujet B, P2) – à ajouter ici :
- *  - S8 : protection CSRF (jeton dans le cookie XSRF-TOKEN, en-tête X-XSRF-TOKEN) ;
- *  - S7 : rate-limiting sur /api/auth/login ;
- *  - cookie de session Secure + SameSite=Strict en production.
+ * Défense en profondeur :
+ *  1. règles par URL ci-dessous, avec refus par défaut (denyAll) ;
+ *  2. @PreAuthorize sur les services (activé par @EnableMethodSecurity) : même si une règle d'URL
+ *     est mal écrite, l'opération reste refusée ;
+ *  3. contrôle du propriétaire dans CommentService (un étudiant ne touche qu'à ses messages).
+ * La session (durée, cookie HttpOnly / SameSite / Secure) est réglée dans application.yml.
+ *
+ * Sujet B – étapes suivantes : protection CSRF (back-2), limitation du débit (back-3).
  */
 @Configuration
+@EnableMethodSecurity
 public class SecurityConfig {
 
     @Bean
@@ -43,26 +50,35 @@ public class SecurityConfig {
                 .formLogin(AbstractHttpConfigurer::disable)
                 .securityContext(context -> context.securityContextRepository(securityContextRepository()))
                 .authorizeHttpRequests(auth -> auth
+                        // Les pages d'erreur internes de Spring restent accessibles (sinon un 404 deviendrait 401)
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         // Lecture publique
                         .requestMatchers(HttpMethod.GET, "/api/health", "/api/auth/csrf",
                                 "/api/posts", "/api/posts/*", "/api/posts/*/comments").permitAll()
                         .requestMatchers("/actuator/health/**").permitAll()
                         // Inscription et connexion
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
-                        // Gestion des annonces : agents BAIO uniquement
+                        // Gestion des annonces : agents BAIO uniquement.
+                        // B1 corrigé : "/api/posts/*" couvre bien "/api/posts/5" (le motif "/api/posts" ne le couvrait pas).
                         .requestMatchers(HttpMethod.POST, "/api/posts").hasRole("AGENT")
                         .requestMatchers(HttpMethod.PUT, "/api/posts/*").hasRole("AGENT")
-                        // ⚠️ FAILLE VOLONTAIRE (back-0, scénario B1) : le motif "/api/posts" ne couvre PAS
-                        // "/api/posts/5". DELETE /api/posts/{id} tombe donc dans anyRequest().authenticated() :
-                        // n'importe quel étudiant connecté peut archiver une annonce (A01).
-                        .requestMatchers(HttpMethod.DELETE, "/api/posts").hasRole("AGENT")
-                        // Tout le reste exige une connexion (le contrôle du propriétaire se fait dans le service)
-                        .anyRequest().authenticated())
+                        .requestMatchers(HttpMethod.DELETE, "/api/posts/*").hasRole("AGENT")
+                        // Actions d'un utilisateur connecté (le contrôle du propriétaire se fait dans le service)
+                        .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/logout", "/api/posts/*/comments").authenticated()
+                        .requestMatchers(HttpMethod.PUT, "/api/comments/*").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/comments/*").authenticated()
+                        // Refus par défaut : toute route non listée ci-dessus est interdite, même connecté.
+                        // Une route oubliée devient une erreur visible (403) plutôt qu'une porte ouverte.
+                        .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, ex) ->
                                 writeError(response, HttpStatus.UNAUTHORIZED, "Connexion requise"))
-                        .accessDeniedHandler((request, response, ex) ->
-                                writeError(response, HttpStatus.FORBIDDEN, "Accès refusé")))
+                        .accessDeniedHandler((request, response, ex) -> {
+                            // A09 : chaque refus est journalisé avec l'utilisateur, la méthode et la route
+                            SecurityEventLogger.accessDenied(request);
+                            writeError(response, HttpStatus.FORBIDDEN, "Accès refusé");
+                        }))
                 .logout(logout -> logout
                         .logoutUrl("/api/auth/logout")
                         .logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT))

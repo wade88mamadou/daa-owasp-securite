@@ -4,6 +4,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,6 +13,10 @@ import sn.uadb.baioconnect.common.ApiException;
 import sn.uadb.baioconnect.user.AuthorResponse;
 import sn.uadb.baioconnect.user.User;
 
+/**
+ * Les opérations d'écriture portent @PreAuthorize : seconde barrière derrière les règles d'URL de
+ * SecurityConfig. Si une règle d'URL est mal écrite (scénario B1), l'archivage reste refusé (403).
+ */
 @Service
 @Transactional(readOnly = true)
 public class PostService {
@@ -52,6 +57,7 @@ public class PostService {
     }
 
     @Transactional
+    @PreAuthorize("hasRole('AGENT')")
     public PostDtos.PostResponse create(PostDtos.PostRequest request, User author) {
         Post post = posts.save(new Post(request.title().trim(), request.category(), request.content().trim(),
                 request.deadline(), blankToNull(request.applyUrl()), author));
@@ -59,6 +65,7 @@ public class PostService {
     }
 
     @Transactional
+    @PreAuthorize("hasRole('AGENT')")
     public PostDtos.PostResponse update(Long id, PostDtos.PostRequest request) {
         Post post = find(id);
         post.update(request.title().trim(), request.category(), request.content().trim(),
@@ -67,6 +74,7 @@ public class PostService {
     }
 
     @Transactional
+    @PreAuthorize("hasRole('AGENT')")
     public void archive(Long id) {
         find(id).archive();
     }

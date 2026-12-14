@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import jakarta.servlet.http.HttpServletRequest;
+import sn.uadb.baioconnect.config.SecurityEventLogger;
+
 /**
  * Traduit toutes les erreurs en réponses JSON homogènes.
  * A10 : une erreur imprévue renvoie un message générique ; le détail reste dans les logs serveur.
@@ -44,7 +47,9 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(AccessDeniedException.class)
-    ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex) {
+    ResponseEntity<ErrorResponse> handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
+        // Refus venant de @PreAuthorize ou d'un contrôle de propriétaire : journalisé comme les refus d'URL (A09)
+        SecurityEventLogger.accessDenied(request);
         return build(HttpStatus.FORBIDDEN, "Accès refusé");
     }
 

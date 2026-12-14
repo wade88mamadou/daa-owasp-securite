@@ -1,0 +1,22 @@
+Tag back-1-spring-security — résultats observés, 2026-12-14
+
+B1 rejoué — connectée comme awa.diop@uadb.sn (STUDENT), console F12 :
+  fetch('/api/posts/5', {method:'DELETE'})  -> 403 {"status":403,"error":"Forbidden","message":"Accès refusé"}
+  L'annonce 5 « Appel à projets : incubateur… » reste dans la liste publique.
+
+Journal de sécurité du backend (docker compose logs backend) :
+  WARN securite : Accès refusé : DELETE /api/posts/5 par awa.diop@uadb.sn depuis 172.20.0.1
+
+Cookie de session et en-têtes renvoyés par POST /api/auth/login :
+  Set-Cookie: JSESSIONID=…; Path=/; HttpOnly; SameSite=Strict
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Cache-Control: no-cache, no-store, max-age=0, must-revalidate
+
+Tests automatisés (mvn test) : 19 réussis, dont
+  - unEtudiantNePeutPasArchiverUneAnnonce               (403, annonce toujours PUBLISHED)
+  - unAgentPeutArchiverUneAnnonce                       (204)
+  - laSecondeBarriereRefuseLArchivageParUnEtudiant      (@PreAuthorize : AccessDeniedException en appel direct)
+  - uneRouteNonDeclareeEstRefuseeMemeConnecte           (refus par défaut : 403)
+
+Non traité à cette étape (volontairement) : B2 CSRF (back-2), B3 force brute (back-3).

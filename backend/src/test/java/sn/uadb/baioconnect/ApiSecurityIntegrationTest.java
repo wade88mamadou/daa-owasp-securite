@@ -1,6 +1,7 @@
 package sn.uadb.baioconnect;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -17,7 +18,9 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,6 +31,8 @@ import sn.uadb.baioconnect.comment.CommentRepository;
 import sn.uadb.baioconnect.post.Category;
 import sn.uadb.baioconnect.post.Post;
 import sn.uadb.baioconnect.post.PostRepository;
+import sn.uadb.baioconnect.post.PostService;
+import sn.uadb.baioconnect.post.PostStatus;
 import sn.uadb.baioconnect.user.Role;
 import sn.uadb.baioconnect.user.User;
 import sn.uadb.baioconnect.user.UserRepository;
@@ -54,6 +59,8 @@ class ApiSecurityIntegrationTest {
     private CommentRepository comments;
     @Autowired
     private PasswordEncoder passwordEncoder;
+    @Autowired
+    private PostService postService;
 
     private MockMvc mvc;
     private Post post;
@@ -90,6 +97,37 @@ class ApiSecurityIntegrationTest {
     void unVisiteurNePeutPasPublierUneAnnonce() throws Exception {
         mvc.perform(post("/api/posts").contentType(MediaType.APPLICATION_JSON).content(validPost()))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // ---------- Sujet B, B1 : Spring Security (règle d'URL + seconde barrière) ----------
+
+    @Test
+    void unEtudiantNePeutPasArchiverUneAnnonce() throws Exception {
+        mvc.perform(delete("/api/posts/{id}", post.getId()).with(user(AWA).roles("STUDENT")))
+                .andExpect(status().isForbidden());
+        assertThat(posts.findById(post.getId()).orElseThrow().getStatus()).isEqualTo(PostStatus.PUBLISHED);
+    }
+
+    @Test
+    void unAgentPeutArchiverUneAnnonce() throws Exception {
+        mvc.perform(delete("/api/posts/{id}", post.getId()).with(user(AGENT).roles("AGENT")))
+                .andExpect(status().isNoContent());
+    }
+
+    /** Même en contournant les règles d'URL (appel direct du service), @PreAuthorize refuse. */
+    @Test
+    @WithMockUser(username = AWA, roles = "STUDENT")
+    void laSecondeBarriereRefuseLArchivageParUnEtudiant() {
+        assertThatThrownBy(() -> postService.archive(post.getId()))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void uneRouteNonDeclareeEstRefuseeMemeConnecte() throws Exception {
+        mvc.perform(post("/api/posts/{id}/publish", post.getId()).with(user(AWA).roles("STUDENT")))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/admin/users").with(user(AGENT).roles("AGENT")))
+                .andExpect(status().isForbidden());
     }
 
     @Test
