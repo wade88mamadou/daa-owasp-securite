@@ -2,12 +2,14 @@ package sn.uadb.baioconnect;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -21,7 +23,9 @@ import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
@@ -95,7 +99,7 @@ class ApiSecurityIntegrationTest {
 
     @Test
     void unVisiteurNePeutPasPublierUneAnnonce() throws Exception {
-        mvc.perform(post("/api/posts").contentType(MediaType.APPLICATION_JSON).content(validPost()))
+        mvc.perform(post("/api/posts").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(validPost()))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -103,14 +107,14 @@ class ApiSecurityIntegrationTest {
 
     @Test
     void unEtudiantNePeutPasArchiverUneAnnonce() throws Exception {
-        mvc.perform(delete("/api/posts/{id}", post.getId()).with(user(AWA).roles("STUDENT")))
+        mvc.perform(delete("/api/posts/{id}", post.getId()).with(csrf()).with(user(AWA).roles("STUDENT")))
                 .andExpect(status().isForbidden());
         assertThat(posts.findById(post.getId()).orElseThrow().getStatus()).isEqualTo(PostStatus.PUBLISHED);
     }
 
     @Test
     void unAgentPeutArchiverUneAnnonce() throws Exception {
-        mvc.perform(delete("/api/posts/{id}", post.getId()).with(user(AGENT).roles("AGENT")))
+        mvc.perform(delete("/api/posts/{id}", post.getId()).with(csrf()).with(user(AGENT).roles("AGENT")))
                 .andExpect(status().isNoContent());
     }
 
@@ -124,22 +128,71 @@ class ApiSecurityIntegrationTest {
 
     @Test
     void uneRouteNonDeclareeEstRefuseeMemeConnecte() throws Exception {
-        mvc.perform(post("/api/posts/{id}/publish", post.getId()).with(user(AWA).roles("STUDENT")))
+        mvc.perform(post("/api/posts/{id}/publish", post.getId()).with(csrf()).with(user(AWA).roles("STUDENT")))
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/admin/users").with(user(AGENT).roles("AGENT")))
                 .andExpect(status().isForbidden());
     }
 
+    // ---------- Sujet B, B2 : CSRF ----------
+
+    @Test
+    void uneQuestionSansJetonCsrfEstRefusee() throws Exception {
+        long avant = comments.count();
+        mvc.perform(post("/api/posts/{id}/comments", post.getId()).with(user(AWA).roles("STUDENT"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Sans jeton\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("Jeton CSRF manquant ou invalide"));
+        assertThat(comments.count()).isEqualTo(avant);
+    }
+
+    /** La requête qu'enverrait un formulaire pirate : text/plain, cookie de session, mais pas de jeton. */
+    @Test
+    void uneRequeteTextPlainSansJetonEstRefusee() throws Exception {
+        mvc.perform(post("/api/posts/{id}/comments", post.getId()).with(user(AWA).roles("STUDENT"))
+                        .contentType(MediaType.TEXT_PLAIN).content("{\"content\":\"Sans jeton\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void unJetonCsrfInvalideEstRefuse() throws Exception {
+        mvc.perform(delete("/api/comments/{id}", awaComment.getId()).with(user(AWA).roles("STUDENT"))
+                        .with(csrf().useInvalidToken()))
+                .andExpect(status().isForbidden());
+        assertThat(comments.existsById(awaComment.getId())).isTrue();
+    }
+
+    @Test
+    void laConnexionSansJetonCsrfEstRefusee() throws Exception {
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"" + AWA + "\",\"password\":\"MotDePasseAwa1\"}"))
+                .andExpect(status().isForbidden());
+    }
+
+    /**
+     * En test, spring-security-test remplace le dépôt cookie par un stockage en mémoire : on vérifie donc
+     * seulement qu'un jeton est fourni. Le cookie XSRF-TOKEN et l'en-tête X-XSRF-TOKEN réels sont vérifiés sur la pile Docker.
+     */
+    @Test
+    void lePointDaccesCsrfFournitUnJeton() throws Exception {
+        MvcResult result = mvc.perform(get("/api/auth/csrf"))
+                .andExpect(status().isNoContent())
+                .andReturn();
+        CsrfToken token = (CsrfToken) result.getRequest().getAttribute(CsrfToken.class.getName());
+        assertThat(token).isNotNull();
+        assertThat(token.getToken()).isNotBlank();
+    }
+
     @Test
     void unEtudiantNePeutPasPublierUneAnnonce() throws Exception {
-        mvc.perform(post("/api/posts").with(user(AWA).roles("STUDENT"))
+        mvc.perform(post("/api/posts").with(csrf()).with(user(AWA).roles("STUDENT"))
                         .contentType(MediaType.APPLICATION_JSON).content(validPost()))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void unAgentPeutPublierUneAnnonce() throws Exception {
-        mvc.perform(post("/api/posts").with(user(AGENT).roles("AGENT"))
+        mvc.perform(post("/api/posts").with(csrf()).with(user(AGENT).roles("AGENT"))
                         .contentType(MediaType.APPLICATION_JSON).content(validPost()))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("PUBLISHED"));
@@ -152,7 +205,7 @@ class ApiSecurityIntegrationTest {
         String body = """
                 {"title":"Annonce piégée","category":"STAGE","content":"Cliquez","applyUrl":"javascript:alert(1)"}
                 """;
-        mvc.perform(post("/api/posts").with(user(AGENT).roles("AGENT"))
+        mvc.perform(post("/api/posts").with(csrf()).with(user(AGENT).roles("AGENT"))
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isBadRequest());
     }
@@ -161,37 +214,37 @@ class ApiSecurityIntegrationTest {
 
     @Test
     void unEtudiantNePeutPasModifierLeMessageDunAutre() throws Exception {
-        mvc.perform(put("/api/comments/{id}", awaComment.getId()).with(user(MODOU).roles("STUDENT"))
+        mvc.perform(put("/api/comments/{id}", awaComment.getId()).with(csrf()).with(user(MODOU).roles("STUDENT"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Piraté\"}"))
                 .andExpect(status().isForbidden());
     }
 
     @Test
     void unEtudiantNePeutPasSupprimerLeMessageDunAutre() throws Exception {
-        mvc.perform(delete("/api/comments/{id}", awaComment.getId()).with(user(MODOU).roles("STUDENT")))
+        mvc.perform(delete("/api/comments/{id}", awaComment.getId()).with(csrf()).with(user(MODOU).roles("STUDENT")))
                 .andExpect(status().isForbidden());
         assertThat(comments.existsById(awaComment.getId())).isTrue();
     }
 
     @Test
     void lAuteurPeutSupprimerSonMessage() throws Exception {
-        mvc.perform(delete("/api/comments/{id}", awaComment.getId()).with(user(AWA).roles("STUDENT")))
+        mvc.perform(delete("/api/comments/{id}", awaComment.getId()).with(csrf()).with(user(AWA).roles("STUDENT")))
                 .andExpect(status().isNoContent());
     }
 
     @Test
     void unAgentPeutModererNimporteQuelMessage() throws Exception {
-        mvc.perform(delete("/api/comments/{id}", awaComment.getId()).with(user(AGENT).roles("AGENT")))
+        mvc.perform(delete("/api/comments/{id}", awaComment.getId()).with(csrf()).with(user(AGENT).roles("AGENT")))
                 .andExpect(status().isNoContent());
     }
 
     @Test
     void laReponseDunAgentEstMarqueeOfficielle() throws Exception {
-        mvc.perform(post("/api/posts/{id}/comments", post.getId()).with(user(AGENT).roles("AGENT"))
+        mvc.perform(post("/api/posts/{id}/comments", post.getId()).with(csrf()).with(user(AGENT).roles("AGENT"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Réponse du BAIO\"}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.official").value(true));
-        mvc.perform(post("/api/posts/{id}/comments", post.getId()).with(user(AWA).roles("STUDENT"))
+        mvc.perform(post("/api/posts/{id}/comments", post.getId()).with(csrf()).with(user(AWA).roles("STUDENT"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"content\":\"Merci\",\"official\":true}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.official").value(false));
@@ -204,7 +257,7 @@ class ApiSecurityIntegrationTest {
         String body = """
                 {"email":"nouveau@uadb.sn","password":"MotDePasse2026","fullName":"Nouvel Étudiant","role":"AGENT"}
                 """;
-        mvc.perform(post("/api/auth/register").contentType(MediaType.APPLICATION_JSON).content(body))
+        mvc.perform(post("/api/auth/register").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").value("STUDENT"));
         assertThat(users.findByEmailIgnoreCase("nouveau@uadb.sn").orElseThrow().getRole())
@@ -213,7 +266,7 @@ class ApiSecurityIntegrationTest {
 
     @Test
     void laConnexionAvecUnMauvaisMotDePasseEstRefusee() throws Exception {
-        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + AWA + "\",\"password\":\"mauvais\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("E-mail ou mot de passe incorrect"));
@@ -221,7 +274,7 @@ class ApiSecurityIntegrationTest {
 
     @Test
     void laConnexionAvecLesBonsIdentifiantsReussit() throws Exception {
-        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mvc.perform(post("/api/auth/login").with(csrf()).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"email\":\"" + AWA + "\",\"password\":\"MotDePasseAwa1\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.role").value("STUDENT"))

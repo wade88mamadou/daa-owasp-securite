@@ -20,6 +20,7 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
 import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfException;
 
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletResponse;
@@ -35,7 +36,8 @@ import sn.uadb.baioconnect.common.ErrorResponse;
  *  3. contrôle du propriétaire dans CommentService (un étudiant ne touche qu'à ses messages).
  * La session (durée, cookie HttpOnly / SameSite / Secure) est réglée dans application.yml.
  *
- * Sujet B – étapes suivantes : protection CSRF (back-2), limitation du débit (back-3).
+ * Protection CSRF : jeton XSRF-TOKEN / X-XSRF-TOKEN (csrf.spa()).
+ * Sujet B – étape suivante : limitation du débit (back-3).
  */
 @Configuration
 @EnableMethodSecurity
@@ -44,8 +46,12 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain apiSecurity(HttpSecurity http) throws Exception {
         http
-                // ⚠️ Désactivé TEMPORAIREMENT : la protection CSRF est le scénario S8 de la phase 5.
-                .csrf(AbstractHttpConfigurer::disable)
+                // B2 corrigé : protection CSRF pour application monopage (React).
+                //  - le serveur dépose un jeton aléatoire dans le cookie XSRF-TOKEN (lisible par notre JavaScript) ;
+                //  - toute requête POST / PUT / DELETE doit le renvoyer dans l'en-tête X-XSRF-TOKEN ;
+                //  - un site pirate peut faire envoyer le cookie de session, mais ne peut ni lire ce cookie
+                //    (même origine exigée) ni ajouter cet en-tête : sa requête est refusée (403).
+                .csrf(csrf -> csrf.spa())
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .formLogin(AbstractHttpConfigurer::disable)
                 .securityContext(context -> context.securityContextRepository(securityContextRepository()))
@@ -76,8 +82,13 @@ public class SecurityConfig {
                                 writeError(response, HttpStatus.UNAUTHORIZED, "Connexion requise"))
                         .accessDeniedHandler((request, response, ex) -> {
                             // A09 : chaque refus est journalisé avec l'utilisateur, la méthode et la route
-                            SecurityEventLogger.accessDenied(request);
-                            writeError(response, HttpStatus.FORBIDDEN, "Accès refusé");
+                            if (ex instanceof CsrfException) {
+                                SecurityEventLogger.csrfRejected(request);
+                                writeError(response, HttpStatus.FORBIDDEN, "Jeton CSRF manquant ou invalide");
+                            } else {
+                                SecurityEventLogger.accessDenied(request);
+                                writeError(response, HttpStatus.FORBIDDEN, "Accès refusé");
+                            }
                         }))
                 .logout(logout -> logout
                         .logoutUrl("/api/auth/logout")

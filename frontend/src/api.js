@@ -9,7 +9,27 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method, path, body) {
+// --- Protection CSRF (sujet B, back-2) ---
+// Le serveur dépose un jeton aléatoire dans le cookie XSRF-TOKEN. Seul un script de NOTRE origine peut le
+// lire : on le recopie dans l'en-tête X-XSRF-TOKEN de chaque écriture. Un site pirate ne peut pas en faire autant.
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+function readCsrfCookie() {
+  const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/)
+  return match ? decodeURIComponent(match[1]) : null
+}
+
+async function csrfToken({ refresh = false } = {}) {
+  if (!refresh) {
+    const token = readCsrfCookie()
+    if (token) return token
+  }
+  // Le cookie n'existe pas encore (premier passage, ou après une déconnexion) : on le demande au serveur
+  await fetch('/api/auth/csrf', { credentials: 'same-origin' })
+  return readCsrfCookie()
+}
+
+async function send(method, path, body, { refreshCsrf = false } = {}) {
   const options = {
     method,
     credentials: 'same-origin',
@@ -19,11 +39,24 @@ async function request(method, path, body) {
     options.headers['Content-Type'] = 'application/json'
     options.body = JSON.stringify(body)
   }
-  // Phase 5 (S8) : ajouter ici l'en-tête X-XSRF-TOKEN pour les requêtes POST, PUT et DELETE.
+  if (UNSAFE_METHODS.has(method)) {
+    const token = await csrfToken({ refresh: refreshCsrf })
+    if (token) options.headers['X-XSRF-TOKEN'] = token
+  }
+  return fetch(path, options)
+}
 
+async function request(method, path, body) {
   let response
   try {
-    response = await fetch(path, options)
+    response = await send(method, path, body)
+    // Jeton périmé (session expirée, serveur redémarré) : on en redemande un et on réessaie une seule fois
+    if (response.status === 403 && UNSAFE_METHODS.has(method)) {
+      const data = await response.clone().json().catch(() => null)
+      if (data?.message?.includes('CSRF')) {
+        response = await send(method, path, body, { refreshCsrf: true })
+      }
+    }
   } catch {
     throw new ApiError(0, 'Serveur injoignable. Vérifiez votre connexion.')
   }

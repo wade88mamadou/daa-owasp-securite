@@ -1,0 +1,16 @@
+Tag back-2-csrf — résultats observés, 2026-12-14
+
+Étape 2a — jeton CSRF activé, text/plain ENCORE accepté par le contrôleur (commit intermédiaire)
+  Awa Diop (STUDENT) connectée, console F12, même requête qu'à l'étape 0 :
+    fetch('/api/posts/1/comments', {method:'POST', headers:{'Content-Type':'text/plain'}, body:'{"content":"…"}'})
+      -> 403 {"message":"Jeton CSRF manquant ou invalide"}          (étape 0 : 201)
+    => le jeton seul suffit à bloquer l'attaque.
+  Journal du backend :
+    WARN securite : Requête refusée (jeton CSRF manquant ou invalide) : POST /api/posts/1/comments pour awa.diop@uadb.sn depuis 172.20.0.1
+  Usage normal : question publiée via le formulaire de l'application -> POST 201 (le frontend envoie X-XSRF-TOKEN)
+  Cookie déposé par GET /api/auth/csrf :
+    Set-Cookie: XSRF-TOKEN=5e6d7518-…; Path=/      (lisible par notre JavaScript, pas HttpOnly : c'est voulu)
+
+Problème rencontré pendant le test : le navigateur gardait en cache l'ancien index.html, donc l'ancien JavaScript
+sans en-tête X-XSRF-TOKEN -> 403 sur la connexion. Corrigé dans frontend/nginx.conf : index.html en
+« Cache-Control: no-cache », fichiers /assets/ (nom à empreinte) en cache 1 an.

@@ -15,6 +15,7 @@ import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -57,9 +58,13 @@ public class AuthController {
         this.currentUser = currentUser;
     }
 
-    /** Point d'entrée réservé au jeton CSRF (activé en phase 5, scénario S8). */
+    /**
+     * Dépose le cookie XSRF-TOKEN. Spring ne génère le jeton qu'à la demande : le lire ici force
+     * son écriture dans le cookie. Le frontend appelle ce point d'accès avant sa première écriture.
+     */
     @GetMapping("/csrf")
-    public ResponseEntity<Void> csrf() {
+    public ResponseEntity<Void> csrf(CsrfToken csrfToken) {
+        csrfToken.getToken();
         return ResponseEntity.noContent().build();
     }
 

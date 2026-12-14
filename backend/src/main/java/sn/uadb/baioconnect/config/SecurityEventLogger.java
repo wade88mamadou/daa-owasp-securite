@@ -25,6 +25,13 @@ public final class SecurityEventLogger {
                 clean(request.getRequestURI()), clean(who), request.getRemoteAddr());
     }
 
+    public static void csrfRejected(HttpServletRequest request) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        String who = auth != null && auth.isAuthenticated() ? auth.getName() : "anonyme";
+        log.warn("Requête refusée (jeton CSRF manquant ou invalide) : {} {} pour {} depuis {}", request.getMethod(),
+                clean(request.getRequestURI()), clean(who), request.getRemoteAddr());
+    }
+
     /** Empêche l'injection de fausses lignes dans les journaux (retours à la ligne). */
     static String clean(String value) {
         return value == null ? "" : value.replaceAll("[\\r\\n\\t]", "_");
