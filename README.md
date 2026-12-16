@@ -178,7 +178,57 @@ docker compose up --build -d
 
 Attendre que `curl http://localhost:3000/api/health` réponde 200, puis ouvrir http://localhost:3000.
 
-**Les étapes**
+### Comment tester le backend
+
+Trois niveaux, du plus rapide au plus complet ; seul **Docker** est nécessaire :
+
+| Niveau | Durée | Ce qu'il prouve |
+| --- | --- | --- |
+| 1. Tests automatisés | 5 min (dont téléchargements au 1er lancement) | Les règles de sécurité de l'état final, vérifiées par 29 tests |
+| 2. Rejouer les 4 étapes dans le navigateur | 20 min | Chaque faille existe, puis chaque correction la ferme |
+| 3. Contrôle express de la version finale | 2 min | Les trois protections sont actives dans l'application lancée |
+
+#### Niveau 1 – tests automatisés (sans installer Java ni Maven)
+
+Les tests tournent dans un conteneur Maven, contre une base PostgreSQL jetable. Depuis la racine du dépôt :
+
+```bash
+# Linux, macOS (Bash)
+docker network create baio-test
+docker run -d --rm --name baio-db-test --network baio-test -e POSTGRES_DB=daa -e POSTGRES_USER=daa -e POSTGRES_PASSWORD=change-moi postgres:17-alpine
+docker run --rm --network baio-test -e SPRING_DATASOURCE_URL=jdbc:postgresql://baio-db-test:5432/daa \
+  -v "$(pwd)/backend:/app" -v baio-m2:/root/.m2 -w /app maven:3.9-eclipse-temurin-21 mvn -B test
+docker stop baio-db-test && docker network rm baio-test
+```
+
+```powershell
+# Windows (PowerShell)
+docker network create baio-test
+docker run -d --rm --name baio-db-test --network baio-test -e POSTGRES_DB=daa -e POSTGRES_USER=daa -e POSTGRES_PASSWORD=change-moi postgres:17-alpine
+docker run --rm --network baio-test -e SPRING_DATASOURCE_URL=jdbc:postgresql://baio-db-test:5432/daa -v "${PWD}/backend:/app" -v baio-m2:/root/.m2 -w /app maven:3.9-eclipse-temurin-21 mvn -B test
+docker stop baio-db-test; docker network rm baio-test
+```
+
+Résultat attendu, à la fin :
+
+```
+[INFO] Tests run: 29, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+```
+
+Ce que vérifient les tests (`backend/src/test/java/sn/uadb/baioconnect/`) :
+
+| Scénario | Tests | Ce qui est vérifié |
+| --- | --- | --- |
+| B1 – contrôle d'accès | `unEtudiantNePeutPasArchiverUneAnnonce`, `unAgentPeutArchiverUneAnnonce`, `laSecondeBarriereRefuseLArchivageParUnEtudiant`, `uneRouteNonDeclareeEstRefuseeMemeConnecte` | Étudiant → 403, agent → 204 ; `@PreAuthorize` refuse même si la règle d'URL manquait ; toute route non déclarée est refusée |
+| B2 – CSRF | `uneQuestionSansJetonCsrfEstRefusee`, `uneRequeteTextPlainSansJetonEstRefusee`, `uneRequeteTextPlainEstRefuseeMemeAvecJeton`, `unJetonCsrfInvalideEstRefuse`, `laConnexionSansJetonCsrfEstRefusee`, `lePointDaccesCsrfFournitUnJeton` | Sans jeton ou jeton faux → 403 ; `text/plain` → 415 ; la connexion est aussi protégée |
+| B3 – force brute | `RateLimitIntegrationTest` (4 tests) | 6e connexion → 429 avec `Retry-After` ; une autre adresse IP n'est pas bloquée ; les lectures ne sont pas limitées ; 4e inscription → 429 |
+| Non-régression | les 13 autres tests de `ApiSecurityIntegrationTest`, `HealthControllerTest` (2) | Les parcours normaux (inscription, connexion, questions, annonces) fonctionnent toujours |
+
+Le premier lancement télécharge les dépendances (le volume `baio-m2` les garde pour les suivants).
+Pour lancer les tests avec un Java installé sur la machine, voir la [section 6](#6-tests-automatisés).
+
+#### Niveau 2 – rejouer les étapes dans le navigateur
 
 | Tag | État | B1 – étudiant archive une annonce | B2 – question en `text/plain` sans jeton | B3 – 6e tentative de connexion |
 | --- | --- | --- | --- | --- |
@@ -232,6 +282,24 @@ navigateurs de la machine partagent la même adresse IP (passerelle Docker) et d
 docker compose logs backend | grep -E "securite|Échec de connexion"
 ```
 
+(PowerShell : `docker compose logs backend | Select-String "securite|Échec de connexion"`.)
+
+#### Niveau 3 – contrôle express de la version finale
+
+Sur `demo/backend` (ou le tag `back-3-rate-limit`), connecté comme étudiant, avec les blocs de console
+du niveau 2 :
+
+| Vérification | Résultat attendu |
+| --- | --- |
+| Bloc B1 dans la console | `rôle : STUDENT \| DELETE /api/posts/… → 403` ; l'annonce reste dans la liste |
+| Bloc B2 dans la console | `text/plain sans jeton → 403 \| avec jeton → 415` ; aucune question « B2 » publiée |
+| Poser une question avec le formulaire | Elle s'affiche normalement (le jeton CSRF est envoyé automatiquement) |
+| Se déconnecter, puis 6 connexions avec un mauvais mot de passe | Les 5 premières : « E-mail ou mot de passe incorrect » ; la 6e : « Trop de tentatives. Réessayez dans N secondes. » |
+| Commande des journaux ci-dessus | Une ligne par événement : « Accès refusé », « Requête refusée (jeton CSRF manquant ou invalide) », « Échec de connexion », « Limite atteinte » |
+
+Si l'un de ces résultats diffère, voir la [section 8 (Dépannage)](#8-dépannage) : le plus souvent, le
+navigateur a gardé l'ancienne page (Ctrl+Maj+R) ou la session a expiré après une reconstruction (se reconnecter).
+
 > Le tag `back-0-vulnerable` est volontairement vulnérable : à lancer uniquement en local.
 
 ## 5. Vérifier les protections en ligne de commande
@@ -283,7 +351,9 @@ npm test         # 9 tests
 npm run lint
 ```
 
-**Backend** (JDK 21 ou plus récent, Maven 3.9). Les tests d'intégration vérifient les règles d'accès sur
+**Backend** – sans Java ni Maven sur la machine, utiliser la commande Docker du
+[niveau 1 de la section 4 bis](#niveau-1--tests-automatisés-sans-installer-java-ni-maven).
+Avec un JDK 21 ou plus récent et Maven 3.9 : les tests d'intégration vérifient les règles d'accès sur
 un vrai PostgreSQL ; il faut donc d'abord démarrer une base jetable :
 
 ```bash
