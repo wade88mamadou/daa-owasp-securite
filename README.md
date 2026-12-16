@@ -15,6 +15,14 @@ volontairement une faille **XSS stockée**, puis on la neutralise en trois étap
 > La version volontairement vulnérable est conservée dans le tag `demo-0-vulnerable`.
 > La branche `demo/vulnerable`, sur laquelle la démonstration a été construite, est identique à `main`.
 
+> **Sujet B (sécurité backend : Spring Security, CSRF, limitation du débit)** : il se trouve sur la branche
+> [`demo/backend`](https://github.com/wade88mamadou/daa-owasp-securite/tree/demo/backend), dont le README
+> explique comment lancer l'application, exécuter les tests et rejouer les trois scénarios B1, B2, B3 :
+>
+> ```bash
+> git checkout demo/backend
+> ```
+
 ## Sommaire
 
 1. [Prérequis](#1-prérequis)
