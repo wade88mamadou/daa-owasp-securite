@@ -330,13 +330,16 @@ curl -s http://localhost:3000 | grep integrity                       # Linux, ma
 (curl.exe -s http://localhost:3000) | Select-String integrity        # PowerShell
 ```
 
-**Contrôle d'accès de l'API** – sans être connecté, une écriture est refusée :
+**Contrôle d'accès de l'API** – sans être connecté, une route réservée est refusée :
 
 ```bash
-curl -i -X POST http://localhost:3000/api/posts/5/comments -H "Content-Type: application/json" -d "{}"
+curl -i http://localhost:3000/api/auth/me
 ```
 
-Réponse attendue : `401` (connexion requise). Un étudiant qui tente de publier une annonce reçoit `403`.
+Réponse attendue : `401` (« Connexion requise »). Une écriture envoyée sans jeton CSRF, par exemple
+`curl -i -X POST http://localhost:3000/api/posts/5/comments -H "Content-Type: application/json" -d "{}"`,
+est refusée avant même le contrôle de connexion : `403` (« Jeton CSRF manquant ou invalide »).
+Un étudiant qui tente de publier une annonce reçoit `403`.
 
 **Dépendances** – dans `frontend/` : `npm audit` doit annoncer 0 vulnérabilité.
 
@@ -422,7 +425,7 @@ Seul nginx est exposé (port 3000) ; le backend et la base ne sont joignables qu
 | Dossier | Contenu |
 | --- | --- |
 | `frontend/` | Application React 19 (Vite) servie par nginx ; `nginx.conf` porte la CSP et les en-têtes |
-| `backend/` | API REST Spring Boot 4 (Java 21), Spring Security, Flyway |
+| `backend/` | API REST Spring Boot 4 (Java 21), Spring Security, Flyway – présentation dans [`backend/README.md`](backend/README.md) |
 | `docs/api/openapi.yaml` | Contrat de l'API (approche API First) |
 | `docker-compose.yml` | Lancement de toute la pile |
 | `.github/workflows/` | CI, analyses de sécurité, CD |

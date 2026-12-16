@@ -14,7 +14,8 @@ dist/
 
 # Système
 .DS_Store
-*.log*.p12
+*.log
+*.p12
 *.jks
 
 # Frontend (compléments)
@@ -24,3 +25,6 @@ coverage/
 .vscode/*
 !.vscode/extensions.json
 Thumbs.db
+
+# Fichiers de verrouillage Office (document ouvert dans Word)
+~$*
