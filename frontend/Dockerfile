@@ -1,5 +1,5 @@
 # --- Étape 1 : build de l'application React ---
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 # npm ci : installe exactement les versions du package-lock (A03 – chaîne d'approvisionnement)
